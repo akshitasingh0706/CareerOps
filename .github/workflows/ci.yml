@@ -25,7 +25,6 @@ jobs:
 
   web:
     runs-on: ubuntu-latest
-    if: hashFiles('web/package-lock.json') != ''
     defaults:
       run:
         working-directory: web
