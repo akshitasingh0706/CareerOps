@@ -56,17 +56,19 @@ class AnthropicLLM:
             "description": "Return the result.",
             "input_schema": schema.model_json_schema(),
         }
-        resp = self._client.messages.create(
-            model=model or DEFAULT_MODEL,
-            max_tokens=4096,
-            system=system,
-            tools=[tool],
-            tool_choice={"type": "tool", "name": "return_result"},
-            messages=[{"role": "user", "content": prompt}],
-        )
-        for block in resp.content:
-            if block.type == "tool_use":
-                return schema.model_validate(block.input)
+        # Newer models reject a forced tool_choice, so ask for the tool in the system prompt.
+        system = f"{system}\n\nAnswer by calling the return_result tool."
+        for _ in range(2):
+            resp = self._client.messages.create(
+                model=model or DEFAULT_MODEL,
+                max_tokens=8192,
+                system=system,
+                tools=[tool],
+                messages=[{"role": "user", "content": prompt}],
+            )
+            for block in resp.content:
+                if block.type == "tool_use":
+                    return schema.model_validate(block.input)
         raise ValueError("model returned no structured result")
 
 

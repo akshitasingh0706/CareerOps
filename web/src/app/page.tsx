@@ -1,8 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { api, csv, type TodayView } from "@/lib/api";
+import { Card, Label } from "@/components/ui";
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 type RankedJob = {
   id: string;
@@ -50,22 +52,14 @@ const SENIORITY = [
 ];
 const STAGES = ["saved", "preparing", "applied", "screen", "interview", "offer", "rejected", "withdrawn"];
 
-async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API}${path}`, {
-    headers: { "Content-Type": "application/json" },
-    ...init,
-  });
-  if (!res.ok) throw new Error(`${res.status}: ${await res.text()}`);
-  return res.json();
-}
-
-const csv = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
 
 export default function Home() {
   const [ranked, setRanked] = useState<Ranked | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [apps, setApps] = useState<AppRow[]>([]);
   const [pipeline, setPipeline] = useState<Record<string, number>>({});
+  const [today, setToday] = useState<TodayView | null>(null);
+  const [due, setDue] = useState<{ kind: string; due_on: string; note: string; application_id: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [ats, setAts] = useState("greenhouse");
@@ -73,21 +67,23 @@ export default function Home() {
 
   const load = useCallback(async () => {
     try {
-      const [r, p, a, pl] = await Promise.all([
+      const [r, p, a, pl, dueItems, td] = await Promise.all([
         api<Ranked>("/jobs/ranked?limit=40"),
         api<Profile>("/profile"),
         api<AppRow[]>("/applications"),
         api<Record<string, number>>("/pipeline"),
+        api<typeof due>("/followups/due"),
+        api<TodayView>("/today"),
       ]);
+      setDue(dueItems);
+      setToday(td);
       setRanked(r);
       setProfile(p);
       setApps(a);
       setPipeline(pl);
       setError(null);
     } catch (e) {
-      setError(
-        `Cannot reach the API at ${API}. Is it running? (${e instanceof Error ? e.message : e})`,
-      );
+      setError(e instanceof Error ? e.message : String(e));
     }
   }, []);
 
@@ -162,6 +158,26 @@ export default function Home() {
           </button>
         </Card>
 
+        <Card title="Today">
+          <p>{today?.message ?? "Loading..."}</p>
+          <p className="mt-1 text-zinc-500">
+            {today ? `${today.activity.saved + today.activity.skipped + today.activity.applied + today.activity.followups_done + today.activity.wins} of ${today.target} small steps` : ""}
+          </p>
+          <Link className="mt-2 inline-block underline" href="/today">Check in or add a win →</Link>
+        </Card>
+
+        <Card title={`Due today or overdue (${due.length})`}>
+          {due.length === 0 && <p className="text-zinc-500">Nothing due.</p>}
+          <ul className="space-y-1">
+            {due.map((d, n) => (
+              <li key={n}>
+                <Link className="underline" href={`/applications/${d.application_id}`}>{d.due_on}</Link>
+                <span className="text-zinc-500"> · {d.kind} · {d.note}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+
         <Card title="Pipeline">
           <div className="flex flex-wrap gap-2">
             {STAGES.map((s) => (
@@ -220,6 +236,7 @@ export default function Home() {
                   >
                     Save
                   </button>
+                  <Link className="btn-quiet" href={`/jobs/${j.id}`}>Details</Link>
                   <button
                     className="btn-quiet"
                     disabled={busy}
@@ -243,10 +260,10 @@ export default function Home() {
               key={a.application.id}
               className="flex items-center justify-between rounded border border-zinc-200 p-3 dark:border-zinc-800"
             >
-              <span>
+              <Link href={`/applications/${a.application.id}`} className="underline">
                 {a.job?.title ?? "Unknown job"}
-                <span className="text-zinc-500"> · {a.job?.company_name}</span>
-              </span>
+                <span className="text-zinc-500 no-underline"> · {a.job?.company_name}</span>
+              </Link>
               <select
                 className="field"
                 value={a.application.stage}
@@ -269,15 +286,6 @@ export default function Home() {
         </ul>
       </section>
     </main>
-  );
-}
-
-function Card({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="rounded border border-zinc-200 p-4 dark:border-zinc-800">
-      <h2 className="mb-3 font-medium">{title}</h2>
-      {children}
-    </div>
   );
 }
 
@@ -358,14 +366,5 @@ function ProfileForm({
         </div>
       </form>
     </details>
-  );
-}
-
-function Label({ text, children }: { text: string; children: React.ReactNode }) {
-  return (
-    <label className="block">
-      <span className="mb-1 block text-zinc-500">{text}</span>
-      {children}
-    </label>
   );
 }

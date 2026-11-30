@@ -13,12 +13,13 @@ dependencies = [
   "typer>=0.12",
   "rich>=13.7",
   "python-dotenv>=1.0",
+  "pypdf>=4.0",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "ruff>=0.5", "respx>=0.21"]
 local-embeddings = ["fastembed>=0.3"]
-api = ["fastapi>=0.111", "uvicorn>=0.30"]
+api = ["fastapi>=0.111", "uvicorn>=0.30", "python-multipart>=0.0.9"]
 postgres = ["psycopg[binary]>=3.2", "pgvector>=0.3"]
 queue = ["redis>=5.0"]
 observability = ["langfuse>=3.0"]
@@ -27,6 +28,7 @@ all = [
   "fastembed>=0.3",
   "fastapi>=0.111",
   "uvicorn>=0.30",
+  "python-multipart>=0.0.9",
   "psycopg[binary]>=3.2",
   "pgvector>=0.3",
   "redis>=5.0",
