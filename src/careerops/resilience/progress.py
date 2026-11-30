@@ -49,7 +49,7 @@ def daily_activity(conn: sqlite3.Connection, start: date, end: date) -> list[Day
     followups = _counts(conn, "SELECT completed_on, COUNT(*) FROM crm_followups WHERE done=1 "
                         "AND completed_on BETWEEN ? AND ? GROUP BY 1", start, end)
     skipped = _counts(conn, f"SELECT {day.format(col='at')}, COUNT(*) FROM rank_feedback "
-                      f"WHERE action='skipped' AND {day.format(col='at')} BETWEEN ? AND ? "
+                      f"WHERE action IN ('skipped','maybe') AND {day.format(col='at')} BETWEEN ? AND ? "
                       "GROUP BY 1", start, end)
     wins = _counts(conn, "SELECT day, COUNT(*) FROM res_wins WHERE day BETWEEN ? AND ? "
                    "GROUP BY 1", start, end)

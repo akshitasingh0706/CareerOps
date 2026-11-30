@@ -6,7 +6,7 @@ import numpy as np
 from pydantic import BaseModel, Field
 
 from .config import COMPONENT_NAMES, PersonalizationConfig
-from .feedback import FeedbackRow
+from .feedback import NEUTRAL, FeedbackRow
 
 
 class PersonalizationInfo(BaseModel):
@@ -61,6 +61,7 @@ class Personalizer:
         cls, rows: list[FeedbackRow], cfg: PersonalizationConfig | None = None
     ) -> Personalizer:
         cfg = cfg or PersonalizationConfig()
+        rows = [r for r in rows if r.feedback.action not in NEUTRAL]
         y = np.array([r.label for r in rows], dtype=float)
         pos, neg = int(y.sum()), int(len(y) - y.sum())
         base = {"n_feedback": len(rows), "n_positive": pos, "n_negative": neg}
@@ -71,8 +72,11 @@ class Personalizer:
                 f"({pos} positive, {neg} negative)"
             )
             return cls(None, PersonalizationInfo(status="insufficient_data", needed=need, **base), cfg)
-        x = np.vstack([_vector(r.components) for r in rows])
-        w = fit_logistic(x, y, cfg.l2)
+        # A row with weight k is counted k times, so stronger actions pull the fit harder.
+        pairs = [(r, max(1, cfg.action_weights.get(r.feedback.action.value, 1))) for r in rows]
+        x = np.vstack([_vector(r.components) for r, k in pairs for _ in range(k)])
+        y_fit = np.array([r.label for r, k in pairs for _ in range(k)], dtype=float)
+        w = fit_logistic(x, y_fit, cfg.l2)
         alpha = cfg.max_blend * len(rows) / (len(rows) + cfg.half_blend_at)
         info = PersonalizationInfo(
             status="active",

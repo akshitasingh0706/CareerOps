@@ -51,6 +51,10 @@ class PersonalizationConfig(BaseModel):
     l2: float = 1.0  # ridge strength on the weights (not the intercept)
     max_blend: float = 0.8  # the learned score never takes more than this share
     half_blend_at: int = 30  # feedback count at which the learned share is half of max_blend
+    # Stronger actions count more in training. Getting an interview says more than saving a job.
+    action_weights: dict[str, int] = Field(default_factory=lambda: {
+        "saved": 1, "skipped": 1, "applied": 2, "interviewed": 3, "rejected_by_me": 2,
+    })
 
 
 class RankConfig(BaseModel):

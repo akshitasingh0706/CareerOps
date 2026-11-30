@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from careerops import service
 from careerops.crm.service import CRMError, NotFound
 from careerops.domain import ExperienceItem, Stage, UserProfile
+from careerops.projects import ProjectIdea
 
 app = FastAPI(title="CareerOps")
 app.add_middleware(
@@ -123,8 +124,11 @@ def post_poll() -> dict:
 @app.get("/jobs/ranked")
 def ranked(limit: int = 50) -> dict:
     result = service.rank(limit)
+    sig = service.signals_for([r.job for r in result.ranked])
+    warm = service.warm_counts([r.job for r in result.ranked])
     return {
-        "ranked": [_ranked_view(r) for r in result.ranked],
+        "ranked": [{**_ranked_view(r), "signals": sig.get(r.job.id, []), "warm": warm.get(r.job.id, 0)}
+                   for r in result.ranked],
         "filtered_out": [_ranked_view(r) for r in result.filtered_out[:limit]],
         "personalization": result.personalization.model_dump(mode="json"),
     }
@@ -412,3 +416,183 @@ def put_target(body: TargetIn) -> dict:
 def rest_day(body: RestIn | None = None) -> dict:
     service.set_rest_today(body.rest if body else True)
     return {"ok": True}
+
+
+# ---- learning --------------------------------------------------------------------------
+
+
+class VoteIn(BaseModel):
+    vote: int = Field(ge=-1, le=1)
+
+
+@app.get("/learning")
+def learning():
+    return service.learning_summary()
+
+
+@app.post("/resumes/{resume_id}/bullets/{index}/vote")
+def vote_bullet(resume_id: str, index: int, body: VoteIn) -> dict:
+    if body.vote == 0:
+        raise HTTPException(400, "vote must be 1 or -1")
+    service.vote_bullet(resume_id, index, body.vote)
+    return {"ok": True}
+
+
+# ---- daily picks, maybe pile, posting quality --------------------------------------------
+
+
+@app.get("/picks")
+def get_picks(n: int = 5) -> dict:
+    got = service.picks(n)
+    sig = service.signals_for([p["ranked"].job for p in got["picks"]])
+    warm = service.warm_counts([p["ranked"].job for p in got["picks"]])
+    return {
+        "picks": [
+            {**_ranked_view(p["ranked"]), "reason": p["reason"], "wildcard": p["wildcard"],
+             "signals": sig.get(p["ranked"].job.id, []), "warm": warm.get(p["ranked"].job.id, 0)}
+            for p in got["picks"]
+        ],
+        "more_after": got["more_after"],
+    }
+
+
+@app.post("/jobs/{job_id}/maybe")
+def maybe(job_id: str) -> dict:
+    service.maybe_job(job_id)
+    return {"ok": True}
+
+
+@app.get("/maybe")
+def maybe_pile() -> list[dict]:
+    pile = service.maybe_pile()
+    sig = service.signals_for([r.job for r in pile])
+    return [{**_ranked_view(r), "signals": sig.get(r.job.id, [])} for r in pile]
+
+
+@app.get("/jobs/{job_id}/signals")
+def job_signals(job_id: str) -> list[dict]:
+    job = service.get_job(job_id)
+    if job is None:
+        raise HTTPException(404, "job not found")
+    return service.signals_for([job])[job.id]
+
+
+# ---- wrapped and rejection reframe -------------------------------------------------------
+
+
+class ReflectionIn(BaseModel):
+    story: str
+    truth: str
+    next_step: str = ""
+    also_win: bool = True
+
+
+@app.get("/wrapped")
+def get_wrapped(days: int = 30):
+    return service.wrapped_view(days)
+
+
+@app.get("/applications/{app_id}/reframe")
+def get_reframe(app_id: str):
+    return service.reframe_for(app_id)
+
+
+@app.post("/applications/{app_id}/reflection")
+def post_reflection(app_id: str, body: ReflectionIn):
+    return service.save_reflection(app_id, body.story, body.truth, body.next_step, body.also_win)
+
+
+@app.get("/applications/{app_id}/reflections")
+def get_reflections(app_id: str):
+    return service.reflections_for(app_id)
+
+
+# ---- warm paths --------------------------------------------------------------------------
+
+
+class ConnectionIn(BaseModel):
+    connection_id: str
+
+
+@app.post("/connections/import")
+async def import_connections(file: UploadFile) -> dict:
+    """Upload the Connections.csv from your LinkedIn data export. It stays on this computer."""
+    text = (await file.read()).decode("utf-8", errors="replace")
+    return {"imported": service.connections_import(text)}
+
+
+@app.post("/connections/import-text")
+def import_connections_text(body: TextIn) -> dict:
+    return {"imported": service.connections_import(body.text)}
+
+
+@app.get("/connections")
+def connections_status() -> dict:
+    return {"count": service.connections_count()}
+
+
+@app.delete("/connections")
+def connections_clear() -> dict:
+    return {"deleted": service.connections_clear()}
+
+
+@app.get("/jobs/{job_id}/warm")
+def job_warm(job_id: str) -> dict:
+    return service.warm_for_job(job_id)
+
+
+@app.post("/applications/{app_id}/contacts/from-connection")
+def contact_from_connection(app_id: str, body: ConnectionIn):
+    return service.add_connection_as_contact(app_id, body.connection_id)
+
+
+# ---- interview prep ----------------------------------------------------------------------
+
+
+class PrepIn(BaseModel):
+    regenerate: bool = False
+
+
+@app.get("/jobs/{job_id}/prep")
+def get_prep(job_id: str):
+    return service.get_prep(job_id)
+
+
+@app.post("/jobs/{job_id}/prep")
+def make_prep(job_id: str, body: PrepIn | None = None):
+    return service.prep_for_job(job_id, body.regenerate if body else False)
+
+
+# ---- mini-projects -----------------------------------------------------------------------
+
+
+class ProjectUpdateIn(BaseModel):
+    status: str | None = None
+    notes: str | None = None
+
+
+@app.get("/projects")
+def list_projects():
+    return service.projects_list()
+
+
+@app.post("/projects/ideas")
+def project_ideas(n: int = 5):
+    return service.project_ideas(n)
+
+
+@app.post("/projects")
+def start_project(idea: ProjectIdea):
+    return service.project_start(idea)
+
+
+@app.put("/projects/{project_id}")
+def update_project(project_id: str, body: ProjectUpdateIn):
+    if body.status not in (None, "doing", "done", "dropped"):
+        raise HTTPException(400, "status must be doing, done or dropped")
+    return service.project_update(project_id, body.status, body.notes)
+
+
+@app.post("/projects/{project_id}/to-story")
+def project_to_story(project_id: str):
+    return service.project_to_story(project_id)

@@ -365,5 +365,181 @@ def target(n: int) -> None:
     console.print(f"Daily target is now {service.set_daily_target(n)}")
 
 
+# ---- learning --------------------------------------------------------------------------
+
+
+@app.command()
+def learned() -> None:
+    """What the app has learned from your saves, skips, applications and interviews."""
+    s = service.learning_summary()
+    f = s.funnel
+    console.print(f"[bold]Your search so far[/bold]  saved {f.saved} · skipped {f.skipped} · applied {f.applied} · "
+                  f"replies {f.replies} · interviews {f.interviews} · offers {f.offers}")
+    if s.reply_rate is not None:
+        console.print(f"  reply rate: {s.reply_rate:.0%}")
+    console.print(f"[bold]Ranking[/bold]  {s.ranking_note}")
+    for line in [*s.likes, *s.leans_away]:
+        console.print(f"  - {line}")
+    console.print(f"[bold]Resume[/bold]  {s.resume_note}")
+    for it in s.resume_items:
+        console.print(f"  {it.boost:+.2f}  {it.title}  (used {it.used}, replies {it.replies}, votes {it.votes})")
+
+
+# ---- daily picks -----------------------------------------------------------------------
+
+
+@app.command()
+def picks(n: int = 5) -> None:
+    """Today's picks: your best unseen matches, plus one wildcard."""
+    got = service.picks(n)
+    if not got["picks"]:
+        console.print("No new picks. Follow a company and find new jobs, or paste one.")
+        return
+    sig = service.signals_for([p["ranked"].job for p in got["picks"]])
+    for p in got["picks"]:
+        r = p["ranked"]
+        tag = "[magenta]wildcard[/magenta] " if p["wildcard"] else ""
+        console.print(f"{tag}[bold]{r.job.title}[/bold] at {r.job.company_name}  {r.final_score:.0%}  [dim]{r.job.id[:10]}[/dim]")
+        console.print(f"  {p['reason']}")
+        for s_ in sig.get(r.job.id, []):
+            console.print(f"  [dim]{s_['kind']}: {s_['text']}[/dim]")
+    console.print("Keep with `careerops save <id>`, park with `careerops maybe <id>`, pass with `careerops skip <id>`.")
+
+
+@app.command()
+def maybe(job_id: str) -> None:
+    """Park a job in your maybe pile. It does not teach the ranker either way."""
+    service.maybe_job(_job_id(job_id))
+    console.print("Parked in your maybe pile")
+
+
+# ---- wrapped and reframe ---------------------------------------------------------------
+
+
+@app.command()
+def wrapped(days: int = typer.Option(30, help="How many days to look back")) -> None:
+    """Your search Wrapped: a warm look back at what you did."""
+    w = service.wrapped_view(days)
+    console.print(f"[bold]{w.headline}[/bold]")
+    for c in w.cards:
+        console.print(f"  {c.emoji} {c.title}: [bold]{c.value}[/bold]  [dim]{c.note}[/dim]")
+    console.print(f"\n{w.closing}")
+
+
+@app.command()
+@_guard
+def reframe(app_id: str) -> None:
+    """Facts, perspective and your own evidence after a rejection."""
+    c = service.reframe_for(_app_id(app_id))
+    console.print(f"[bold]{c.title}[/bold] at {c.company}")
+    for title, lines in (("What's factually true", c.facts), ("Worth remembering", c.perspective),
+                         ("Your own evidence", c.evidence), ("Questions to sit with", c.prompts)):
+        console.print(f"\n[bold]{title}[/bold]")
+        for line in lines:
+            console.print(f"  - {line}")
+
+
+# ---- warm paths ------------------------------------------------------------------------
+
+conn_app = typer.Typer(help="Your LinkedIn connections export, kept on this computer.", no_args_is_help=True)
+app.add_typer(conn_app, name="connections")
+
+
+@conn_app.command("import")
+@_guard
+def connections_import(path: Path) -> None:
+    """Import the Connections.csv from your LinkedIn data export."""
+    console.print(f"Imported {service.connections_import(path.read_text(encoding='utf-8', errors='replace'))} connections. "
+                  "They stay on this computer.")
+
+
+@conn_app.command("clear")
+def connections_clear() -> None:
+    """Delete every imported connection."""
+    console.print(f"Deleted {service.connections_clear()} connections")
+
+
+@app.command()
+@_guard
+def warm(job_id: str) -> None:
+    """Who you know at a job's company, with a draft message you can edit and send yourself."""
+    got = service.warm_for_job(_job_id(job_id))
+    if not got["have_connections"]:
+        console.print("No connections imported yet. Run `careerops connections import Connections.csv`.")
+        return
+    if not got["people"]:
+        console.print("You don't know anyone there yet. A good first step: ask a friend who might.")
+        return
+    for p in got["people"]:
+        console.print(f"[bold]{p['name']}[/bold]  {p['position']}  [dim]{p['id']}[/dim]")
+        console.print(f"[dim]{p['draft']}[/dim]\n")
+
+
+# ---- interview prep and projects -------------------------------------------------------
+
+
+@app.command()
+@_guard
+def prep(job_id: str, again: bool = typer.Option(False, "--again", help="Write a fresh plan")) -> None:
+    """Interview prep for a job: likely questions with your stories, and honest plans for gaps."""
+    got = service.prep_for_job(_job_id(job_id), again)
+    plan, titles = got["plan"], got["items"]
+    if plan["opening_pitch"]:
+        console.print(f"[bold]Your opening[/bold]\n  {plan['opening_pitch']}\n")
+    console.print("[bold]Likely questions[/bold]")
+    for q in plan["likely_questions"]:
+        console.print(f"  - {q['question']}")
+        stories = ", ".join(titles.get(i, i) for i in q["story_item_ids"]) or "no story yet. Prepare one."
+        console.print(f"    [dim]stories: {stories}[/dim]")
+    for g in plan["gaps"]:
+        console.print(f"\n[bold]Gap: {g['gap']}[/bold]  {g['why_it_matters']}")
+        for step in g["steps"]:
+            console.print(f"  - {step}")
+        console.print(f"  [dim]How to say it: {g['honest_framing']}[/dim]")
+    for note in plan["notes"]:
+        console.print(f"[yellow]note: {note}[/yellow]")
+
+
+@app.command()
+@_guard
+def ideas(n: int = 5) -> None:
+    """Mini-project ideas from your skills, interests and the gaps in the jobs you are looking at."""
+    got = service.project_ideas(n)
+    if got["gaps"]:
+        console.print("Gaps I keep seeing: " + ", ".join(f"{g.skill} ({g.jobs})" for g in got["gaps"]))
+    for i in got["ideas"]:
+        console.print(f"\n[bold]{i.title}[/bold]  [dim]{i.kind}, {i.scope}[/dim]\n  {i.pitch}")
+        console.print(f"  first step: {i.first_step}\n  you'll have: {i.deliverable}")
+    console.print("\nStart one with `careerops project-start \"<title>\"`.")
+
+
+@app.command("project-start")
+@_guard
+def project_start(title: str, pitch: str = typer.Option(""), first_step: str = typer.Option(""),
+                  deliverable: str = typer.Option("")) -> None:
+    """Start a project of your own."""
+    from careerops.projects import ProjectIdea
+
+    p = service.project_start(ProjectIdea(title=title, pitch=pitch, why_it_helps="", first_step=first_step,
+                                          deliverable=deliverable))
+    console.print(f"Started: {p.title} ({p.id})")
+
+
+@app.command()
+def projects() -> None:
+    """Your projects."""
+    for p in service.projects_list():
+        console.print(f"{p.status:8} {p.title}  [dim]{p.id}[/dim]")
+
+
+@app.command("project-done")
+@_guard
+def project_done(project_id: str) -> None:
+    """Mark a project done. It adds a win to your ledger."""
+    ids = [p.id for p in service.projects_list()]
+    p = service.project_update(_resolve(project_id, ids, "project"), "done")
+    console.print(f"Finished: {p.title}. Added to your wins. 🎉")
+
+
 if __name__ == "__main__":
     app()

@@ -14,12 +14,13 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from careerops import ingest, resilience
+from careerops import ingest, learn, network, prep, projects, quality, resilience
 from careerops.crm.service import CRM
 from careerops.db import connect
 from careerops.domain import (
     Company,
     ExperienceItem,
+    ExperienceKind,
     Feedback,
     FeedbackAction,
     Job,
@@ -72,6 +73,10 @@ def session() -> Iterator:
     ingest.init_db(conn)
     exp_store.init(conn)
     resilience.init(conn)
+    learn.init(conn)
+    network.init(conn)
+    prep.init(conn)
+    projects.init(conn)
     crm = CRM(conn=conn)
     try:
         yield conn, crm
@@ -193,9 +198,32 @@ def applications() -> list[dict]:
         return out
 
 
+# What each stage change teaches the ranker. Rejections by an employer teach nothing about your taste.
+_STAGE_SIGNAL = {
+    Stage.APPLIED: FeedbackAction.APPLIED,
+    Stage.SCREEN: FeedbackAction.INTERVIEWED,
+    Stage.INTERVIEW: FeedbackAction.INTERVIEWED,
+    Stage.OFFER: FeedbackAction.INTERVIEWED,
+    Stage.WITHDRAWN: FeedbackAction.REJECTED_BY_ME,
+}
+
+
+def _learn_from_stage(job_id: str, stage: Stage) -> None:
+    """Log feedback once per job and action, so the ranker learns from what you pursue."""
+    action = _STAGE_SIGNAL.get(stage)
+    if action is None:
+        return
+    with session() as (conn, _):
+        seen = {(r.feedback.job_id, r.feedback.action) for r in FeedbackStore(conn).rows()}
+    if (job_id, action) not in seen:
+        record_feedback(job_id, action)
+
+
 def advance(app_id: str, stage: Stage, note: str = ""):
     with session() as (_, crm):
-        return crm.advance(app_id, stage, note=note)
+        app = crm.advance(app_id, stage, note=note)
+    _learn_from_stage(app.job_id, stage)
+    return app
 
 
 def pipeline() -> dict[str, int]:
@@ -299,7 +327,10 @@ def tailor_for_job(job_id: str, k: int = 8) -> dict:
         job = ingest.get_job(conn, job_id)
         if job is None:
             raise KeyError(job_id)
-        picked = select_items(job.description, k, get_embedder(), conn=conn)
+        picked = select_items(
+            job.description, k, get_embedder(), conn=conn, boosts=learn.item_boosts(conn),
+            boost_weight=learn.BOOST_WEIGHT,
+        )
         if not picked:
             raise ValueError("No approved experience items. Import and approve some first.")
         resume = tailor_resume(job, [p.item for p in picked], llm)
@@ -350,7 +381,8 @@ def submit_application(app_id: str, channel: str, resume_version_id: str | None 
     with session() as (_, crm):
         app = crm.record_submission(app_id, channel, resume_version_id)
         crm.schedule_default_followups(app_id)
-        return app
+    _learn_from_stage(app.job_id, Stage.APPLIED)
+    return app
 
 
 def add_contact(app_id: str, name: str, role=None, email=None, linkedin_url=None):
@@ -490,3 +522,257 @@ def set_rest_today(rest: bool = True) -> None:
 
     with session() as (conn, _):
         resilience.set_rest_day(conn, _date.today(), rest)
+
+
+# ---- learning ---------------------------------------------------------------------------
+
+
+def learning_summary():
+    with session() as (conn, _):
+        return learn.summarize(conn)
+
+
+def vote_bullet(resume_id: str, bullet_index: int, vote: int) -> None:
+    """Thumbs up or down on one resume bullet. Teaches which experience items you want pushed."""
+    with session() as (conn, _):
+        resume = exp_store.get_resume(conn, resume_id)
+        if resume is None or not 0 <= bullet_index < len(resume.bullets):
+            raise KeyError(resume_id)
+        learn.add_votes(conn, resume.bullets[bullet_index].source_item_ids, vote, resume_id)
+
+
+# ---- posting quality, daily picks, maybe pile --------------------------------------------
+
+
+def signals_for(jobs: list[Job]) -> dict[str, list[dict]]:
+    with session() as (conn, _):
+        found = quality.signals_for_jobs(conn, jobs)
+    return {jid: [s.model_dump() for s in sigs] for jid, sigs in found.items()}
+
+
+_REASONS = {
+    "skills": "Skills line up",
+    "seniority": "Right level",
+    "compensation": "Pay looks right",
+    "location": "Location works",
+    "growth": "Fits your interests",
+}
+
+
+def fit_reason(components: dict[str, float]) -> str:
+    """Plain words for why a job is a good match: its two strongest parts, if they are strong."""
+    strong = sorted(((v, k) for k, v in components.items() if v >= 0.7 and k in _REASONS), reverse=True)
+    return " · ".join(_REASONS[k] for _, k in strong[:2]) or "Worth a look"
+
+
+def picks(n: int = 5) -> dict:
+    """Today's picks: your best unseen matches, plus one wildcard so I can learn beyond my guesses.
+
+    A job is "unseen" if you have not saved, skipped, parked or applied to it.
+    """
+    result = rank()
+    with session() as (conn, crm):
+        acted = {r.feedback.job_id for r in FeedbackStore(conn).rows()}
+        acted |= {a.job_id for a in crm.list_applications()}
+    pool = [r for r in result.ranked if r.job.id not in acted]
+    top, rest = pool[: max(1, n - 1)], pool[max(1, n - 1):]
+    chosen = [{"ranked": r, "reason": fit_reason(r.fit.components), "wildcard": False} for r in top]
+    if rest:
+        # The wildcard is the job I am least sure about, so your reaction teaches me the most.
+        w = min(rest, key=lambda r: abs(r.final_score - 0.5))
+        chosen.append({"ranked": w, "reason": "A little different from your usual. Your reaction helps me learn your taste.",
+                       "wildcard": True})
+        rest = [r for r in rest if r is not w]
+    return {"picks": chosen, "more_after": len(rest), "personalization": result.personalization}
+
+
+def maybe_job(job_id: str) -> None:
+    record_feedback(job_id, FeedbackAction.MAYBE)
+
+
+def maybe_pile() -> list:
+    """Jobs whose latest decision is "maybe" and that you have not since saved, skipped or applied to."""
+    result = rank()
+    with session() as (conn, crm):
+        last: dict[str, FeedbackAction] = {}
+        for r in FeedbackStore(conn).rows():
+            last[r.feedback.job_id] = r.feedback.action
+        apps = {a.job_id for a in crm.list_applications()}
+    pile = {j for j, a in last.items() if a == FeedbackAction.MAYBE and j not in apps}
+    return [r for r in result.ranked if r.job.id in pile]
+
+
+# ---- wrapped and rejection reframe -------------------------------------------------------
+
+
+def wrapped_view(days: int = 30):
+    if not 1 <= days <= 365:
+        raise ValueError("days must be between 1 and 365")
+    with session() as (conn, _):
+        return resilience.wrapped(conn, days=days)
+
+
+def reframe_for(app_id: str):
+    with session() as (conn, _):
+        return resilience.reframe_context(conn, app_id)
+
+
+def save_reflection(app_id: str, story: str, truth: str, next_step: str = "", also_win: bool = True):
+    """Save a reflection. By default it also adds a small win: you faced it and wrote it out."""
+    with session() as (conn, _):
+        resilience.reframe_context(conn, app_id)  # 404 early if the application does not exist
+        r = resilience.add_reflection(conn, app_id, story, truth, next_step)
+        if also_win:
+            resilience.add_win(conn, "Faced a rejection and wrote it out instead of carrying it alone",
+                               resilience.WinKind.EFFORT)
+        return r
+
+
+def reflections_for(app_id: str):
+    with session() as (conn, _):
+        return resilience.list_reflections(conn, app_id)
+
+
+# ---- warm paths --------------------------------------------------------------------------
+
+
+def connections_import(text: str) -> int:
+    with session() as (conn, _):
+        return network.import_connections(conn, text)
+
+
+def connections_count() -> int:
+    with session() as (conn, _):
+        return network.count(conn)
+
+
+def connections_clear() -> int:
+    with session() as (conn, _):
+        return network.clear(conn)
+
+
+def warm_counts(jobs: list[Job]) -> dict[str, int]:
+    """For each job id, how many people you know at its company."""
+    with session() as (conn, _):
+        by_company = network.counts_for(conn, sorted({j.company_name for j in jobs}))
+    return {j.id: by_company.get(j.company_name, 0) for j in jobs}
+
+
+def warm_for_job(job_id: str) -> dict:
+    """People you know at this job's company, each with a draft message you can edit and send."""
+    profile = load_profile()
+    with session() as (conn, _):
+        job = ingest.get_job(conn, job_id)
+        if job is None:
+            raise KeyError(job_id)
+        people = network.at_company(conn, job.company_name)
+        total = network.count(conn)
+    return {
+        "have_connections": total > 0,
+        "people": [
+            {**p.model_dump(), "name": p.name, "draft": network.draft_message(p, job, profile)}
+            for p in people[:8]
+        ],
+    }
+
+
+def add_connection_as_contact(app_id: str, connection_id: str):
+    with session() as (conn, crm):
+        person = network.get(conn, connection_id)
+        if person is None:
+            raise KeyError(connection_id)
+        app = crm.get_application(app_id)
+        job = ingest.get_job(conn, app.job_id)
+        c = crm.create_contact(person.name, role=person.position or None,
+                               company_id=job.company_id if job else None,
+                               email=person.email or None, linkedin_url=person.url or None)
+        return crm.link_contact(c.id, app_id)
+
+
+# ---- interview prep ----------------------------------------------------------------------
+
+
+def _prep_view(plan, conn) -> dict:
+    titles = {i.id: i.title for i in exp_store.list_items(conn)}
+    return {"plan": plan.model_dump(mode="json"), "items": titles}
+
+
+def get_prep(job_id: str) -> dict | None:
+    with session() as (conn, _):
+        plan = prep.get_prep(conn, job_id)
+        return _prep_view(plan, conn) if plan else None
+
+
+def prep_for_job(job_id: str, regenerate: bool = False) -> dict:
+    """Interview prep from your stories and the gaps for this job. One LLM call, then saved."""
+    from careerops.exp import select_items
+
+    with session() as (conn, _):
+        job = ingest.get_job(conn, job_id)
+        if job is None:
+            raise KeyError(job_id)
+        saved = prep.get_prep(conn, job_id)
+        if saved and not regenerate:
+            return _prep_view(saved, conn)
+        llm = get_llm()
+        picked = select_items(job.description, 10, get_embedder(), conn=conn,
+                              boosts=learn.item_boosts(conn), boost_weight=learn.BOOST_WEIGHT)
+        if not picked:
+            raise ValueError("No approved experience items. Import and approve some first.")
+        plan = prep.generate_prep(job, [p.item for p in picked], llm)
+        prep.save_prep(conn, plan)
+        return _prep_view(plan, conn)
+
+
+# ---- mini-projects -----------------------------------------------------------------------
+
+
+def project_ideas(n: int = 5) -> dict:
+    """Fresh ideas from your skills, interests and the gaps in the jobs you are looking at."""
+    llm = get_llm()
+    result = rank()
+    with session() as (conn, _):
+        items = exp_store.list_items(conn, approved=True)
+    profile = load_profile()
+    gaps = projects.market_gaps([r.job for r in result.ranked[:12]], items, profile)
+    ideas = projects.generate_ideas(profile, items, gaps, llm, n)
+    return {"ideas": ideas, "gaps": gaps}
+
+
+def project_start(idea):
+    with session() as (conn, _):
+        return projects.start(conn, idea)
+
+
+def projects_list():
+    with session() as (conn, _):
+        return projects.list_projects(conn)
+
+
+def project_update(project_id: str, status=None, notes=None):
+    """Change a project's status or notes. Finishing one adds a win to your ledger."""
+    with session() as (conn, _):
+        before = projects.get(conn, project_id)
+        if before is None:
+            raise KeyError(project_id)
+        p = projects.update(conn, project_id, status, notes)
+        if status == "done" and before.status != "done":
+            resilience.add_win(conn, f"Finished a project: {p.title}", resilience.WinKind.ACCOMPLISHMENT)
+        return p
+
+
+def project_to_story(project_id: str) -> ExperienceItem:
+    """Turn a finished project into a draft item in your experience bank. You review and edit it first."""
+    with session() as (conn, _):
+        p = projects.get(conn, project_id)
+        if p is None:
+            raise KeyError(project_id)
+        if p.status != "done":
+            raise ValueError("Only finished projects can go in your story. Mark it done first.")
+        text = f"{p.title}. {p.pitch}".strip()
+        if p.notes.strip():
+            text += f" Outcome: {p.notes.strip()}"
+        item = ExperienceItem(id=uuid.uuid4().hex[:12], kind=ExperienceKind.PROJECT, title=p.title,
+                              text=text, skills=p.skills)
+        exp_store.save_item(conn, item, approved=False)
+        return item
