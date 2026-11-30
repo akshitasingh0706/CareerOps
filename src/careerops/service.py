@@ -575,6 +575,14 @@ def picks(n: int = 5) -> dict:
         acted = {r.feedback.job_id for r in FeedbackStore(conn).rows()}
         acted |= {a.job_id for a in crm.list_applications()}
     pool = [r for r in result.ranked if r.job.id not in acted]
+    # Listings with a warning (stale, always-open, taken down) go after clean ones, so a likely
+    # ghost job is never your top pick. Their order within each group is unchanged.
+    with session() as (conn, _):
+        flagged = {
+            jid for jid, sigs in quality.signals_for_jobs(conn, [r.job for r in pool]).items()
+            if any(x.kind == "warn" for x in sigs)
+        }
+    pool = [r for r in pool if r.job.id not in flagged] + [r for r in pool if r.job.id in flagged]
     top, rest = pool[: max(1, n - 1)], pool[max(1, n - 1):]
     chosen = [{"ranked": r, "reason": fit_reason(r.fit.components), "wildcard": False} for r in top]
     if rest:

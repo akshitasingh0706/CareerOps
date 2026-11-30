@@ -141,7 +141,7 @@ def _taste(rows) -> tuple[list[str], list[str]]:
         p = sum(c[name] for c in pos) / len(pos)
         n = sum(c[name] for c in neg) / len(neg)
         if p - n >= 0.12:
-            likes.append(f"You lean toward jobs with a strong {LABELS[name]} ({p:.0%} on the ones you liked, {n:.0%} on the ones you skipped).")
+            likes.append(f"Jobs that score high on {LABELS[name]} tend to be the ones you keep ({p:.0%} vs {n:.0%} for the ones you skipped).")
         elif n - p >= 0.12:
             away.append(f"{LABELS[name].capitalize()} seems to matter less to you than I assumed.")
     return likes, away

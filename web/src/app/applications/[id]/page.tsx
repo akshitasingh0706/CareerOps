@@ -73,6 +73,22 @@ function ApplicationPage() {
         {d.job && <> · <Link className="underline" href={`/jobs/${d.job.id}`}>job and resume tailoring</Link></>}
       </p>
 
+      {a.stage === "rejected" && (
+        <Link
+          href={`/applications/${id}/reframe`}
+          className="mb-4 block rounded-2xl bg-[var(--sun)]/30 p-4 font-semibold hover:underline"
+        >
+          💛 That one didn&apos;t work out. Want to talk it through? Take a few minutes to separate the facts from the story →
+        </Link>
+      )}
+      {(a.stage === "screen" || a.stage === "interview") && d.job && (
+        <Link
+          href={`/jobs/${d.job.id}`}
+          className="mb-4 block rounded-2xl bg-[var(--mint-soft)] p-4 font-semibold hover:underline"
+        >
+          🎤 Getting ready for the conversation? Make a prep plan from your own stories →
+        </Link>
+      )}
       <section className="mb-4 grid gap-4 md:grid-cols-2">
         <Card title="Where things stand" emoji="📍">
           <select

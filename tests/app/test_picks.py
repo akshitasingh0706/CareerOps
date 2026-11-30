@@ -103,3 +103,16 @@ def test_warm_paths_flow(client):
     assert c.status_code == 200 and c.json()["name"] == "Rae Kim"
     assert client.post("/connections/import-text", json={"text": "nope"}).status_code == 400
     assert client.delete("/connections").json() == {"deleted": 1}
+
+
+def test_a_stale_listing_is_never_a_top_pick_when_fresher_ones_exist(client):
+    from datetime import UTC, timedelta
+
+    with service.session() as (conn, _):
+        ingest.upsert_job(conn, Job(
+            id="stale", source=Source.MANUAL, source_id="s", url="u", company_id="acme", company_name="Acme",
+            title="ML Engineer", description="ML Engineer: build machine learning systems in Python. " * 10,
+            posted_at=datetime.now(UTC) - timedelta(days=120), fetched_at=datetime(2026, 1, 1)), {})
+    picks = client.get("/picks").json()["picks"]
+    top = [p for p in picks if not p["wildcard"]]
+    assert "stale" not in [p["id"] for p in top]

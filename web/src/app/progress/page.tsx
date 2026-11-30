@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api, type CheckIn, type WeekView, type Win } from "@/lib/api";
 import { Card, ErrorBox, useAction } from "@/components/ui";
@@ -57,6 +58,11 @@ export default function Progress() {
       <h1 className="mb-1 text-3xl font-extrabold tracking-tight">🌱 Progress &amp; wins</h1>
       <p className="mb-4 text-zinc-500">Your last 7 days, measured by effort you control. No streaks, no scores.</p>
       <ErrorBox error={error} />
+
+      <div className="mb-4 flex flex-wrap gap-2">
+        <Link className="btn" href="/wrapped">🎁 See your search, wrapped</Link>
+        <Link className="btn-quiet" href="/insights">🧠 What I&apos;m learning about you</Link>
+      </div>
 
       {week && (
         <>
