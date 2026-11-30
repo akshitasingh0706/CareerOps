@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, post, type TodayView, type Win } from "@/lib/api";
+import { useToast } from "@/components/Toast";
 import { Card, ErrorBox, useAction } from "@/components/ui";
 
 const SCALES = [
@@ -23,10 +24,14 @@ export default function Today() {
   const [target, setTarget] = useState("3");
   const [saved, setSaved] = useState(false);
   const { busy, error, setError, run } = useAction();
+  const { toast, celebrate } = useToast();
+  const wasEnough = useRef<boolean | null>(null);
 
   const load = useCallback(async () => {
     try {
       const [today, w] = await Promise.all([api<TodayView>("/today"), api<Win[]>("/wins?limit=3")]);
+      if (wasEnough.current === false && today.enough && !today.activity.rest_day) celebrate("That's enough for today. You did it! 🎉");
+      wasEnough.current = today.enough;
       setT(today);
       setWins(w);
       setTarget(String(today.target));
@@ -38,7 +43,7 @@ export default function Today() {
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
-  }, [setError]);
+  }, [setError, celebrate]);
 
   useEffect(() => {
     // Initial data fetch from the API on mount.
@@ -58,7 +63,7 @@ export default function Today() {
 
   return (
     <main className="mx-auto max-w-4xl p-6 text-sm">
-      <h1 className="mb-1 text-2xl font-semibold">Today</h1>
+      <h1 className="mb-1 text-3xl font-extrabold tracking-tight">☀️ Today</h1>
       <p className="mb-4 text-zinc-500">
         Progress here counts what you do, not whether anyone replies. Everything stays on your computer.
       </p>
@@ -109,7 +114,7 @@ export default function Today() {
       )}
 
       <section className="mb-6 grid gap-4 md:grid-cols-2">
-        <Card title="How are you today?">
+        <Card title="How are you today?" emoji="💬">
           <div className="space-y-3">
             {SCALES.map((s) => (
               <div key={s.key}>
@@ -155,6 +160,7 @@ export default function Today() {
                 void act(async () => {
                   await api("/checkins/today", { method: "PUT", body: JSON.stringify({ ...scores, note }) });
                   setSaved(true);
+                  toast("Thanks for checking in 💛");
                 })
               }
             >
@@ -165,7 +171,7 @@ export default function Today() {
           </div>
         </Card>
 
-        <Card title="Add a win">
+        <Card title="Add a win" emoji="🏆">
           <p className="mb-2 text-zinc-500">
             Something you did, something kind someone said, or just that you showed up. Small counts.
           </p>
@@ -189,6 +195,7 @@ export default function Today() {
                 void act(async () => {
                   await post("/wins", { text: win, kind });
                   setWin("");
+                  toast("Added to your ledger 🏆");
                 })
               }
             >
@@ -211,7 +218,7 @@ export default function Today() {
         </Card>
       </section>
 
-      <Card title="What counts as a small step?">
+      <Card title="What counts as a small step?" emoji="👣">
         <p className="text-zinc-500">
           Saving a job, skipping one you don&apos;t want, recording an application, finishing a follow-up, or writing a win. Your
           target is {t?.target}.

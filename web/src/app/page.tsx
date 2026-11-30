@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { api, csv, type TodayView } from "@/lib/api";
-import { Card, Label } from "@/components/ui";
+import { DEMO, api, csv, type TodayView } from "@/lib/api";
+import { DemoReadOnly } from "@/lib/demo-data";
+import { useToast } from "@/components/Toast";
+import { Card, ErrorBox, Label, demoOff } from "@/components/ui";
 
 
 type RankedJob = {
@@ -52,6 +54,46 @@ const SENIORITY = [
 ];
 const STAGES = ["saved", "preparing", "applied", "screen", "interview", "offer", "rejected", "withdrawn"];
 
+const STAGE_LOOK: Record<string, { emoji: string; label: string; tone: string }> = {
+  saved: { emoji: "💡", label: "Interested", tone: "bg-[var(--sun)]/30" },
+  preparing: { emoji: "🛠️", label: "Preparing", tone: "bg-[var(--lilac-soft)]" },
+  applied: { emoji: "📨", label: "Applied", tone: "bg-[var(--primary-soft)]" },
+  screen: { emoji: "📞", label: "Screening", tone: "bg-[var(--mint-soft)]" },
+  interview: { emoji: "🎤", label: "Interviewing", tone: "bg-[var(--rose-soft)]" },
+  offer: { emoji: "🎉", label: "Offer", tone: "bg-[var(--sun)]/50" },
+  rejected: { emoji: "💛", label: "Not this time", tone: "bg-zinc-100 dark:bg-zinc-800" },
+  withdrawn: { emoji: "🚪", label: "Withdrawn", tone: "bg-zinc-100 dark:bg-zinc-800" },
+};
+
+const STAGE_TOAST: Record<string, string> = {
+  preparing: "Getting ready. Good call 🛠️",
+  applied: "Applied! That took courage 🙌",
+  screen: "A screen! That's real progress 📞",
+  interview: "Interview time. You've got this 🎤",
+  rejected: "That one's not it. You did the work. On to the next 💛",
+  withdrawn: "Closed that door. Space for better ones 🚪",
+};
+
+const FIT_LABELS: Record<string, string> = {
+  skills: "Skills",
+  seniority: "Level",
+  compensation: "Pay",
+  location: "Place",
+  growth: "Growth",
+};
+
+function fit(score: number) {
+  if (score >= 0.75) return { label: "Great fit", tone: "bg-[var(--mint-soft)] text-emerald-800 dark:text-emerald-200" };
+  if (score >= 0.6) return { label: "Good fit", tone: "bg-[var(--sun)]/30 text-amber-900 dark:text-amber-200" };
+  return { label: "Worth a look", tone: "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300" };
+}
+
+function greeting(hour: number) {
+  if (hour < 5) return "Still up? Take it easy ☕";
+  if (hour < 12) return "Good morning ☀️";
+  if (hour < 18) return "Good afternoon 🌤️";
+  return "Good evening 🌇";
+}
 
 export default function Home() {
   const [ranked, setRanked] = useState<Ranked | null>(null);
@@ -64,6 +106,8 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [ats, setAts] = useState("greenhouse");
   const [token, setToken] = useState("");
+  const [hello, setHello] = useState("Hello 👋");
+  const { toast, celebrate } = useToast();
 
   const load = useCallback(async () => {
     try {
@@ -88,104 +132,133 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    // Initial data fetch from the API on mount.
+    // Initial data fetch and time-of-day greeting, both on mount.
     // eslint-disable-next-line react-hooks/set-state-in-effect
+    setHello(greeting(new Date().getHours()));
     void load();
   }, [load]);
 
-  const run = async (fn: () => Promise<unknown>) => {
+  const run = async (fn: () => Promise<unknown>, success?: string) => {
     setBusy(true);
     try {
       await fn();
       await load();
+      if (success) toast(success);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (e instanceof DemoReadOnly) toast("👀 This is a read-only demo. Look around, but nothing here changes.");
+      else setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
   };
 
+  const steps = today
+    ? today.activity.saved + today.activity.skipped + today.activity.applied + today.activity.followups_done + today.activity.wins
+    : 0;
+  const total = Object.values(pipeline).reduce((a, b) => a + b, 0);
+
   return (
-    <main className="mx-auto max-w-6xl p-6 text-sm text-zinc-900 dark:text-zinc-100">
-      <header className="mb-6 flex items-baseline justify-between">
-        <h1 className="text-2xl font-semibold">CareerOps</h1>
-        <span className="text-zinc-500">
-          Ranking: {ranked?.personalization.status ?? "loading"}
-        </span>
+    <main className="mx-auto max-w-6xl p-6 text-sm">
+      {DEMO && <Welcome />}
+
+      <header className="card mb-6 bg-gradient-to-br from-[var(--primary-soft)] via-[var(--lilac-soft)] to-[var(--surface)]">
+        <h1 className="text-3xl font-extrabold tracking-tight">{hello}</h1>
+        <p className="mt-1 text-base text-zinc-600 dark:text-zinc-300">
+          {today?.message ?? "Warming up..."}
+        </p>
+        {today && (
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-1">
+              {Array.from({ length: Math.max(today.target, steps) }).map((_, i) => (
+                <span key={i} className={`h-3.5 w-3.5 rounded-full ${i < steps ? "bg-[var(--mint)]" : "bg-zinc-300 dark:bg-zinc-700"}`} />
+              ))}
+              <span className="ml-2 font-semibold text-zinc-500">
+                {steps} of {today.target} small steps
+              </span>
+            </div>
+            <Link className="btn" href="/today">
+              Check in or add a win 💛
+            </Link>
+          </div>
+        )}
+        <p className="mt-2 text-xs text-zinc-500">
+          {ranked ? `Ranking: ${ranked.personalization.status === "insufficient_data" ? "still learning what you like. Save and skip a few jobs to teach it" : ranked.personalization.status}` : ""}
+        </p>
       </header>
 
-      {error && (
-        <p className="mb-4 rounded border border-red-300 bg-red-50 p-3 text-red-800 dark:bg-red-950 dark:text-red-200">
-          {error}
-        </p>
-      )}
+      <ErrorBox error={error} />
+
+      <section className="mb-6 card">
+        <div className="mb-3 flex items-baseline justify-between">
+          <h2 className="text-base font-extrabold">🧭 Your journey {total > 0 && <span className="font-semibold text-zinc-500">· {total} in motion</span>}</h2>
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
+          {STAGES.map((s) => (
+            <div key={s} className={`rounded-2xl p-3 text-center ${STAGE_LOOK[s].tone}`}>
+              <div className="text-xl" aria-hidden>{STAGE_LOOK[s].emoji}</div>
+              <div className="text-2xl font-extrabold">{pipeline[s] ?? 0}</div>
+              <div className="text-xs font-semibold text-zinc-600 dark:text-zinc-300">{STAGE_LOOK[s].label}</div>
+            </div>
+          ))}
+        </div>
+      </section>
 
       <section className="mb-6 grid gap-4 md:grid-cols-2">
-        <Card title="Watch a company">
+        <Card title="Little nudges" emoji="🔔">
+          {due.length === 0 ? (
+            <p className="text-zinc-500">Nothing waiting on you. Enjoy that. 🎈</p>
+          ) : (
+            <ul className="space-y-1">
+              {due.map((d, n) => (
+                <li key={n}>
+                  <Link className="font-semibold underline" href={`/applications/${d.application_id}`}>
+                    {d.due_on}
+                  </Link>
+                  <span className="text-zinc-500"> · {d.note}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+
+        <Card title="Follow a company" emoji="🔭">
           <form
             className="flex flex-wrap gap-2"
             onSubmit={(e) => {
               e.preventDefault();
               if (!token.trim()) return;
               void run(async () => {
-                await api("/companies", {
-                  method: "POST",
-                  body: JSON.stringify({ ats, token: token.trim() }),
-                });
+                await api("/companies", { method: "POST", body: JSON.stringify({ ats, token: token.trim() }) });
                 setToken("");
-              });
+              }, "Following! I'll watch for new roles 🔭");
             }}
           >
-            <select className="field" value={ats} onChange={(e) => setAts(e.target.value)}>
+            <select className="field" value={ats} onChange={(e) => setAts(e.target.value)} disabled={DEMO}>
               <option>greenhouse</option>
               <option>lever</option>
               <option>ashby</option>
             </select>
             <input
               className="field flex-1"
-              placeholder="board token, e.g. anthropic"
+              placeholder="company board, e.g. anthropic"
               value={token}
+              disabled={DEMO}
+              title={demoOff}
               onChange={(e) => setToken(e.target.value)}
             />
-            <button className="btn" disabled={busy}>Watch</button>
+            <button className="btn" disabled={busy || DEMO} title={demoOff}>Follow</button>
           </form>
           <button
-            className="btn mt-3"
-            disabled={busy}
-            onClick={() => void run(() => api("/poll", { method: "POST" }))}
+            className="btn-quiet mt-3"
+            disabled={busy || DEMO}
+            title={demoOff}
+            onClick={() => void run(async () => {
+              const r = await api<{ new_jobs: number }>("/poll", { method: "POST" });
+              toast(r.new_jobs ? `Found ${r.new_jobs} new job${r.new_jobs === 1 ? "" : "s"} 🎯` : "No new jobs right now. Check back soon 🌤️");
+            })}
           >
-            {busy ? "Working..." : "Fetch new jobs"}
+            {busy ? "Looking around..." : "Find new jobs 🔎"}
           </button>
-        </Card>
-
-        <Card title="Today">
-          <p>{today?.message ?? "Loading..."}</p>
-          <p className="mt-1 text-zinc-500">
-            {today ? `${today.activity.saved + today.activity.skipped + today.activity.applied + today.activity.followups_done + today.activity.wins} of ${today.target} small steps` : ""}
-          </p>
-          <Link className="mt-2 inline-block underline" href="/today">Check in or add a win →</Link>
-        </Card>
-
-        <Card title={`Due today or overdue (${due.length})`}>
-          {due.length === 0 && <p className="text-zinc-500">Nothing due.</p>}
-          <ul className="space-y-1">
-            {due.map((d, n) => (
-              <li key={n}>
-                <Link className="underline" href={`/applications/${d.application_id}`}>{d.due_on}</Link>
-                <span className="text-zinc-500"> · {d.kind} · {d.note}</span>
-              </li>
-            ))}
-          </ul>
-        </Card>
-
-        <Card title="Pipeline">
-          <div className="flex flex-wrap gap-2">
-            {STAGES.map((s) => (
-              <span key={s} className="rounded bg-zinc-100 px-2 py-1 dark:bg-zinc-800">
-                {s}: <b>{pipeline[s] ?? 0}</b>
-              </span>
-            ))}
-          </div>
         </Card>
       </section>
 
@@ -193,99 +266,152 @@ export default function Home() {
         <ProfileForm
           profile={profile}
           busy={busy}
-          onSave={(p) => run(() => api("/profile", { method: "PUT", body: JSON.stringify(p) }))}
+          onSave={(p) => run(() => api("/profile", { method: "PUT", body: JSON.stringify(p) }), "Got it. Re-ranking for you 🎯")}
         />
       )}
 
       <section className="mb-6">
-        <h2 className="mb-2 text-lg font-medium">
-          Ranked jobs {ranked && `(${ranked.ranked.length} shown)`}
-        </h2>
+        <h2 className="mb-1 text-xl font-extrabold">🎯 Jobs picked for you {ranked && <span className="text-base font-semibold text-zinc-500">({ranked.ranked.length})</span>}</h2>
+        <p className="mb-3 text-zinc-500">Save the ones that spark something. Skip the rest, and I&apos;ll learn your taste.</p>
         {ranked?.ranked.length === 0 && (
-          <p className="text-zinc-500">No jobs yet. Watch a company, then fetch new jobs.</p>
+          <div className="card text-center text-zinc-500">
+            <div className="text-3xl" aria-hidden>🌱</div>
+            <p className="mt-1">No jobs yet. Follow a company, then find new jobs. Or paste one you spotted.</p>
+          </div>
         )}
-        <ul className="space-y-2">
-          {ranked?.ranked.map((j) => (
-            <li key={j.id} className="rounded border border-zinc-200 p-3 dark:border-zinc-800">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <a href={j.url} target="_blank" rel="noreferrer" className="font-medium underline">
-                    {j.title}
-                  </a>
-                  <div className="text-zinc-500">
-                    {j.company} · {j.location ?? "location unknown"} · {j.seniority}
-                    {j.salary_min ? ` · $${j.salary_min.toLocaleString()}+` : ""}
-                  </div>
-                  <div className="mt-1 flex flex-wrap gap-2 text-xs text-zinc-500">
-                    {Object.entries(j.components).map(([k, v]) => (
-                      <span key={k}>{k} {v.toFixed(2)}</span>
-                    ))}
+        <ul className="space-y-3">
+          {ranked?.ranked.map((j) => {
+            const f = fit(j.score);
+            return (
+              <li key={j.id} className="card transition hover:-translate-y-0.5">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link href={`/jobs/${j.id}`} className="text-lg font-extrabold hover:underline">
+                        {j.title}
+                      </Link>
+                      <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${f.tone}`}>
+                        {f.label} · {Math.round(j.score * 100)}%
+                      </span>
+                    </div>
+                    <div className="mt-1 text-zinc-500">
+                      {j.company} · {j.location ?? "location unknown"}
+                      {j.seniority !== "unknown" && ` · ${j.seniority}`}
+                      {j.salary_min ? ` · $${j.salary_min.toLocaleString()}+` : ""}
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {Object.entries(j.components).map(([k, v]) => (
+                        <span key={k} className="chip" title={`${FIT_LABELS[k] ?? k}: ${Math.round(v * 100)}%`}>
+                          {FIT_LABELS[k] ?? k}
+                          <span className="inline-block h-1.5 w-8 overflow-hidden rounded-full bg-zinc-300 dark:bg-zinc-700">
+                            <span className="block h-full rounded-full bg-[var(--mint)]" style={{ width: `${Math.round(v * 100)}%` }} />
+                          </span>
+                        </span>
+                      ))}
+                    </div>
                     {j.unknown_filters.length > 0 && (
-                      <span className="text-amber-600">check: {j.unknown_filters.join(", ")}</span>
+                      <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
+                        🤔 Not sure about: {j.unknown_filters.join(", ")}. Worth checking the posting.
+                      </p>
                     )}
                   </div>
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <button
+                      className="btn"
+                      disabled={busy}
+                      onClick={() => void run(() => api(`/jobs/${j.id}/save`, { method: "POST" }), "Saved! Nice pick 💛")}
+                    >
+                      💛 Save
+                    </button>
+                    <Link className="btn-quiet" href={`/jobs/${j.id}`}>Take a look</Link>
+                    <button
+                      className="btn-quiet"
+                      disabled={busy}
+                      onClick={() => void run(() => api(`/jobs/${j.id}/skip`, { method: "POST", body: "{}" }), "Noted. I'll show fewer like this 👍")}
+                    >
+                      Not for me
+                    </button>
+                  </div>
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <span className="rounded bg-zinc-100 px-2 py-1 font-mono dark:bg-zinc-800">
-                    {j.score.toFixed(2)}
-                  </span>
-                  <button
-                    className="btn"
-                    disabled={busy}
-                    onClick={() => void run(() => api(`/jobs/${j.id}/save`, { method: "POST" }))}
-                  >
-                    Save
-                  </button>
-                  <Link className="btn-quiet" href={`/jobs/${j.id}`}>Details</Link>
-                  <button
-                    className="btn-quiet"
-                    disabled={busy}
-                    onClick={() => void run(() => api(`/jobs/${j.id}/skip`, { method: "POST", body: "{}" }))}
-                  >
-                    Skip
-                  </button>
-                </div>
-              </div>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
       </section>
 
       <section>
-        <h2 className="mb-2 text-lg font-medium">Applications</h2>
-        {apps.length === 0 && <p className="text-zinc-500">Nothing saved yet.</p>}
+        <h2 className="mb-2 text-xl font-extrabold">📋 Your applications</h2>
+        {apps.length === 0 && (
+          <div className="card text-center text-zinc-500">
+            <div className="text-3xl" aria-hidden>💡</div>
+            <p className="mt-1">Nothing saved yet. Save a job above and it will show up here.</p>
+          </div>
+        )}
         <ul className="space-y-2">
-          {apps.map((a) => (
-            <li
-              key={a.application.id}
-              className="flex items-center justify-between rounded border border-zinc-200 p-3 dark:border-zinc-800"
-            >
-              <Link href={`/applications/${a.application.id}`} className="underline">
-                {a.job?.title ?? "Unknown job"}
-                <span className="text-zinc-500 no-underline"> · {a.job?.company_name}</span>
-              </Link>
-              <select
-                className="field"
-                value={a.application.stage}
-                disabled={busy}
-                onChange={(e) =>
-                  void run(() =>
-                    api(`/applications/${a.application.id}/advance`, {
-                      method: "POST",
-                      body: JSON.stringify({ stage: e.target.value }),
-                    }),
-                  )
-                }
-              >
-                {STAGES.map((s) => (
-                  <option key={s}>{s}</option>
-                ))}
-              </select>
-            </li>
-          ))}
+          {apps.map((a) => {
+            const look = STAGE_LOOK[a.application.stage];
+            return (
+              <li key={a.application.id} className="card flex flex-wrap items-center justify-between gap-3 !p-4">
+                <Link href={`/applications/${a.application.id}`} className="font-bold hover:underline">
+                  {a.job?.title ?? "Unknown job"}
+                  <span className="font-medium text-zinc-500"> · {a.job?.company_name}</span>
+                </Link>
+                <div className="flex items-center gap-2">
+                  <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${look?.tone}`}>
+                    {look?.emoji} {look?.label}
+                  </span>
+                  <select
+                    className="field"
+                    aria-label="Change stage"
+                    value={a.application.stage}
+                    disabled={busy}
+                    onChange={(e) => {
+                      const stage = e.target.value;
+                      void run(
+                        () => api(`/applications/${a.application.id}/advance`, { method: "POST", body: JSON.stringify({ stage }) }),
+                        stage === "offer" ? undefined : STAGE_TOAST[stage],
+                      ).then(() => {
+                        if (stage === "offer") celebrate("An OFFER! You did that. 🎉");
+                      });
+                    }}
+                  >
+                    {STAGES.map((s) => (
+                      <option key={s} value={s}>{STAGE_LOOK[s].label}</option>
+                    ))}
+                  </select>
+                </div>
+              </li>
+            );
+          })}
         </ul>
       </section>
     </main>
+  );
+}
+
+function Welcome() {
+  return (
+    <section className="card mb-6 border-2 border-dashed border-[var(--primary)] bg-[var(--primary-soft)]/40">
+      <h2 className="text-xl font-extrabold">Welcome! 👋</h2>
+      <p className="mt-1 text-base">
+        CareerOps is a friendly co-pilot for job hunting. It finds roles, shows why they fit, writes a resume from facts
+        you&apos;ve approved, tracks every application, and looks after you along the way.
+      </p>
+      <p className="mt-3 font-bold">Try this in about two minutes:</p>
+      <ol className="mt-1 list-decimal space-y-1 pl-5">
+        <li>
+          Open <b>Take a look</b> on the first job, then press <b>Tailor a resume</b> and see which requirements are covered (and which aren&apos;t).
+        </li>
+        <li>
+          Peek at <Link className="font-bold underline" href="/today">Today ☀️</Link> for a gentle check-in, and at{" "}
+          <Link className="font-bold underline" href="/progress">Progress &amp; wins 🌱</Link>.
+        </li>
+        <li>
+          Open an application to see its timeline, contacts and follow-ups.
+        </li>
+      </ol>
+      <p className="mt-3 text-xs text-zinc-500">Everything here is made up, and buttons that change data are switched off.</p>
+    </section>
   );
 }
 
@@ -309,8 +435,8 @@ function ProfileForm({
   const [maxSen, setMaxSen] = useState(profile.max_seniority);
 
   return (
-    <details className="mb-6 rounded border border-zinc-200 p-4 dark:border-zinc-800" open={!profile.target_titles.length}>
-      <summary className="cursor-pointer font-medium">What you want (drives the ranking)</summary>
+    <details className="mb-6 rounded-2xl border border-zinc-200 p-4 dark:border-zinc-800" open={!profile.target_titles.length}>
+      <summary className="cursor-pointer font-medium">🎯 What you&apos;re looking for (this shapes your picks)</summary>
       <form
         className="mt-3 grid gap-3 md:grid-cols-2"
         onSubmit={(e) => {
@@ -362,7 +488,7 @@ function ProfileForm({
           Remote is fine
         </label>
         <div className="md:col-span-2">
-          <button className="btn" disabled={busy}>Save profile and re-rank</button>
+          <button className="btn" disabled={busy}>Save and re-pick my jobs</button>
         </div>
       </form>
     </details>

@@ -38,12 +38,15 @@ const JOBS = [
   { id: "demo-tern", title: "Staff Machine Learning Engineer", company_name: "Tern", location: "Remote (US)", remote: true, seniority: "staff", source: "greenhouse", url: "#", salary_min: 220000, salary_max: 260000, description: DESC.tern },
 ];
 
-const RANKED = [
+const RANKED_RAW = [
   { ...JOBS[0], score: 0.86, components: { skills: 0.92, seniority: 1.0, compensation: 0.9, location: 1.0, growth: 0.78 }, unknown_filters: [], failed_filters: [] },
   { ...JOBS[2], score: 0.78, components: { skills: 0.85, seniority: 0.9, compensation: 0.7, location: 1.0, growth: 0.7 }, unknown_filters: [], failed_filters: [] },
   { ...JOBS[1], score: 0.71, components: { skills: 0.74, seniority: 0.9, compensation: 0.8, location: 0.4, growth: 0.65 }, unknown_filters: [], failed_filters: [] },
   { ...JOBS[3], score: 0.62, components: { skills: 0.7, seniority: 0.5, compensation: 0.5, location: 0.5, growth: 0.8 }, unknown_filters: ["seniority", "compensation"], failed_filters: [] },
 ];
+
+// The real API sends `company`, not `company_name`, in the ranked list.
+const RANKED = RANKED_RAW.map((r) => ({ ...r, company: r.company_name }));
 
 const PROFILE = {
   target_titles: ["AI Engineer", "Machine Learning Engineer", "Research Engineer"],
