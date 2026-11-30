@@ -56,11 +56,15 @@ def select_items(
     *,
     conn: sqlite3.Connection,
     approved_only: bool = True,
+    boosts: dict[str, float] | None = None,
+    boost_weight: float = 0.15,
 ) -> list[ScoredItem]:
     """Return up to k items with scores, best first.
 
     score = 0.6 * cosine similarity (clipped to 0..1) + 0.4 * share of the item's skills
     found in the job text. Only approved items are used unless approved_only=False.
+    `boosts` (item id -> -1..1) nudges a score by up to `boost_weight`, e.g. from what has
+    worked on past applications.
     """
     items = store.list_items(conn, approved=True if approved_only else None)
     if not items or k <= 0:
@@ -72,7 +76,7 @@ def select_items(
     for item, sim in zip(items, sims, strict=True):
         hits = matched_skills(job_description, item.skills)
         kw = len(hits) / len(item.skills) if item.skills else 0.0
-        score = EMBED_WEIGHT * float(sim) + KEYWORD_WEIGHT * kw
+        score = EMBED_WEIGHT * float(sim) + KEYWORD_WEIGHT * kw + boost_weight * (boosts or {}).get(item.id, 0.0)
         scored.append(ScoredItem(item=item, score=score, embedding_score=float(sim),
                                  keyword_score=kw, matched_skills=hits))
     scored.sort(key=lambda s: (-s.score, s.item.id))

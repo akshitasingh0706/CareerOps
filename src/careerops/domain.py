@@ -166,6 +166,7 @@ class FeedbackAction(str, Enum):
     APPLIED = "applied"
     INTERVIEWED = "interviewed"
     REJECTED_BY_ME = "rejected_by_me"
+    MAYBE = "maybe"  # neutral: parked for later, not used to train the ranker
 
 
 class Feedback(BaseModel):

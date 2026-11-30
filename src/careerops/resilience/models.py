@@ -77,3 +77,44 @@ class WeekSummary(BaseModel):
     wins: list[Win]
     observations: list[str]
     daily: list[DayActivity]
+
+
+class WrappedCard(BaseModel):
+    emoji: str
+    title: str
+    value: str
+    note: str = ""
+
+
+class Wrapped(BaseModel):
+    """A look back at a stretch of your search, built only from what you did."""
+
+    start: date
+    end: date
+    days: int
+    headline: str
+    cards: list[WrappedCard]
+    wins: list[Win]
+    closing: str
+
+
+class ReframeContext(BaseModel):
+    """What I know about a rejected application, in plain facts, plus gentle prompts."""
+
+    application_id: str
+    title: str
+    company: str
+    facts: list[str]
+    perspective: list[str]  # reasons this tells you little about your worth
+    evidence: list[str]  # your recent effort and wins
+    prompts: list[str]
+
+
+class Reflection(BaseModel):
+    id: str
+    application_id: str
+    day: date
+    story: str  # what my brain is telling me
+    truth: str  # what I actually know is true
+    next_step: str = ""
+    created_at: datetime

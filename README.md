@@ -17,6 +17,10 @@ Early development. Job discovery, ranking, the experience bank, resume tailoring
 | Experience and tailoring | `careerops.exp` | Stores verified accomplishments. Builds resumes where every bullet traces to a source. |
 | Application CRM | `careerops.crm` | Tracks applications, stages, submissions, contacts, follow-ups. |
 | Ranking | `careerops.rank` | Hard filters, fit scoring, and a ranker that learns from your feedback. |
+| Learning | `careerops.learn` | Learns from what you save, skip, apply to and hear back from: re-ranks jobs and boosts the resume items that get replies. |
+| Posting quality | `careerops.quality` | Fresh, stale, always-open and thin listings flagged in code. |
+| Network | `careerops.network` | Your own LinkedIn connections export, matched to companies. Drafts only; you send. |
+| Prep and projects | `careerops.prep`, `careerops.projects` | Interview prep from your stories and gaps; mini-projects from your skills and recurring job gaps. |
 | Resilience | `careerops.resilience` | Daily check-ins, a wins ledger, and daily and weekly progress measured by effort you control. No LLM. |
 
 See [docs/SPEC.md](docs/SPEC.md) for the design and [docs/SOURCES.md](docs/SOURCES.md) for where job data comes from and why.
@@ -51,7 +55,11 @@ The web app reads the API address from `web/.env.local` (`NEXT_PUBLIC_API_URL=ht
 Web app pages: dashboard (jobs, pipeline, due follow-ups), `/experience` (import, review, approve),
 `/jobs/<id>` (tailor a resume, coverage report), `/applications/<id>` (submissions, contacts, follow-ups, timeline),
 `/jobs/add` (paste a posting or alert email, see duplicates),
-`/today` (daily check-in, wins, rest day, "enough for today"), `/progress` (last 7 days, mood trends, confidence ledger).
+`/today` (daily check-in, wins, rest day, "enough for today"), `/progress` (last 7 days, mood trends, confidence ledger),
+`/picks` (today's picks: keep, maybe or pass, one wildcard, a maybe pile), `/insights` (what the app has learned about you),
+`/wrapped` (a kind look back at your search), `/projects` (mini-projects to do while you search),
+`/network` (import your LinkedIn connections export), `/applications/<id>/reframe` (after a rejection).
+On a job page: posting-quality signals, people you know there with a draft message, thumbs on resume bullets, and an interview prep plan.
 
 CLI:
 
@@ -85,9 +93,21 @@ careerops today                                         # small steps done vs yo
 careerops week                                          # last 7 days and what stood out
 careerops rest                                          # a rest day counts as enough
 careerops target 3                                      # small steps that make a good day
+
+careerops picks                                         # today's picks, plus one wildcard
+careerops maybe <job id>                                # park a job; it doesn't teach the ranker
+careerops learned                                       # what I've learned from your choices
+careerops wrapped --days 30
+careerops reframe <app id>                              # facts, perspective, your own evidence
+careerops connections import Connections.csv           # your LinkedIn export; stays on this computer
+careerops warm <job id>                                 # who you know there, with a draft message
+careerops prep <job id>                                 # interview prep from your stories and gaps
+careerops ideas                                         # mini-project ideas
+careerops project-start "Title"
+careerops project-done <project id>
 ```
 
-Features that call the LLM (import, tailor, paste) need `ANTHROPIC_API_KEY` in `.env`.
+Features that call the LLM (resume import, tailor, paste a job, interview prep, project ideas) need `ANTHROPIC_API_KEY` in `.env`. Everything else, including picks, learning, Wrapped, the reframe, warm paths and posting signals, runs on your computer with no AI calls and no cost.
 
 The app stores data in SQLite (`data/careerops.db`) for now. Postgres is running for the move to a product database.
 Embeddings use an offline hashing model by default. Set `CAREEROPS_EMBEDDER=fastembed` to use `fastembed`,

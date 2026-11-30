@@ -1,21 +1,60 @@
 """Check-ins, wins (confidence ledger) and daily/weekly progress. Local, no LLM."""
-from careerops.resilience.models import CheckIn, DayActivity, Today, WeekSummary, Win, WinKind
+from careerops.resilience.models import (
+    CheckIn,
+    DayActivity,
+    Reflection,
+    ReframeContext,
+    Today,
+    WeekSummary,
+    Win,
+    WinKind,
+    Wrapped,
+    WrappedCard,
+)
 from careerops.resilience.progress import daily_activity, today_view, week_summary
+from careerops.resilience.reframe import reframe_context
 from careerops.resilience.store import (
+    add_reflection,
     add_win,
     delete_win,
     get_checkin,
     get_target,
     init,
     list_checkins,
+    list_reflections,
     list_wins,
     save_checkin,
     set_rest_day,
     set_target,
 )
+from careerops.resilience.wrapped import wrapped
 
 __all__ = [
-    "CheckIn", "DayActivity", "Today", "WeekSummary", "Win", "WinKind", "add_win",
-    "daily_activity", "delete_win", "get_checkin", "get_target", "init", "list_checkins",
-    "list_wins", "save_checkin", "set_rest_day", "set_target", "today_view", "week_summary",
+    "CheckIn",
+    "DayActivity",
+    "Reflection",
+    "ReframeContext",
+    "Today",
+    "WeekSummary",
+    "Win",
+    "WinKind",
+    "Wrapped",
+    "WrappedCard",
+    "add_reflection",
+    "add_win",
+    "daily_activity",
+    "delete_win",
+    "get_checkin",
+    "get_target",
+    "init",
+    "list_checkins",
+    "list_reflections",
+    "list_wins",
+    "reframe_context",
+    "save_checkin",
+    "set_rest_day",
+    "set_target",
+    "today_view",
+    "week_summary",
+    "wrapped",
 ]

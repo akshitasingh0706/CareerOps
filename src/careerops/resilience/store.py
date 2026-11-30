@@ -5,7 +5,7 @@ import sqlite3
 import uuid
 from datetime import UTC, date, datetime
 
-from careerops.resilience.models import CheckIn, Win, WinKind
+from careerops.resilience.models import CheckIn, Reflection, Win, WinKind
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS res_checkins (
@@ -20,6 +20,12 @@ CREATE TABLE IF NOT EXISTS res_wins (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS res_wins_day ON res_wins(day);
+CREATE TABLE IF NOT EXISTS res_reflections (
+    id TEXT PRIMARY KEY,
+    application_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    data TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS res_rest_days (day TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS res_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
@@ -155,3 +161,31 @@ def set_target(conn: sqlite3.Connection, n: int) -> int:
     conn.execute("INSERT OR REPLACE INTO res_settings (key, value) VALUES ('daily_target', ?)", (str(n),))
     conn.commit()
     return n
+
+
+# ---- reflections after a rejection ------------------------------------------------------
+
+
+def add_reflection(
+    conn: sqlite3.Connection, application_id: str, story: str, truth: str, next_step: str = "",
+    day: date | None = None,
+) -> Reflection:
+    init(conn)
+    if not story.strip() or not truth.strip():
+        raise ValueError("write both what your brain is saying and what you know is true")
+    r = Reflection(id=uuid.uuid4().hex[:12], application_id=application_id, day=day or date.today(),
+                   story=story.strip(), truth=truth.strip(), next_step=next_step.strip(),
+                   created_at=_now())
+    conn.execute("INSERT INTO res_reflections (id, application_id, day, data) VALUES (?,?,?,?)",
+                 (r.id, application_id, r.day.isoformat(), r.model_dump_json()))
+    conn.commit()
+    return r
+
+
+def list_reflections(conn: sqlite3.Connection, application_id: str | None = None) -> list[Reflection]:
+    init(conn)
+    sql, args = "SELECT data FROM res_reflections", ()
+    if application_id:
+        sql, args = sql + " WHERE application_id=?", (application_id,)
+    rows = conn.execute(sql + " ORDER BY day DESC, id", args).fetchall()
+    return [Reflection.model_validate_json(r["data"]) for r in rows]

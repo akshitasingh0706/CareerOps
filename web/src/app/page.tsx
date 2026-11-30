@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { DEMO, api, csv, type TodayView } from "@/lib/api";
+import { DEMO, api, csv, type Signal, type TodayView } from "@/lib/api";
+import { SignalChips, WarmChip } from "@/components/Chips";
 import { DemoReadOnly } from "@/lib/demo-data";
 import { useToast } from "@/components/Toast";
 import { Card, ErrorBox, Label, demoOff } from "@/components/ui";
@@ -23,6 +24,8 @@ type RankedJob = {
   components: Record<string, number>;
   unknown_filters: string[];
   failed_filters: string[];
+  signals?: Signal[];
+  warm?: number;
 };
 
 type Ranked = {
@@ -176,7 +179,10 @@ export default function Home() {
                 {steps} of {today.target} small steps
               </span>
             </div>
-            <Link className="btn" href="/today">
+            <Link className="btn" href="/picks">
+              Today&apos;s picks 🎯
+            </Link>
+            <Link className="btn-quiet" href="/today">
               Check in or add a win 💛
             </Link>
           </div>
@@ -309,6 +315,8 @@ export default function Home() {
                         </span>
                       ))}
                     </div>
+                    <SignalChips signals={j.signals ?? []} />
+                    {(j.warm ?? 0) > 0 && <div className="mt-2"><WarmChip n={j.warm ?? 0} /></div>}
                     {j.unknown_filters.length > 0 && (
                       <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
                         🤔 Not sure about: {j.unknown_filters.join(", ")}. Worth checking the posting.

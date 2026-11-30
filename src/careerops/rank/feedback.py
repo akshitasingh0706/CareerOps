@@ -12,6 +12,7 @@ from careerops.domain import Feedback, FeedbackAction, FitScore
 
 POSITIVE = {FeedbackAction.SAVED, FeedbackAction.APPLIED, FeedbackAction.INTERVIEWED}
 NEGATIVE = {FeedbackAction.SKIPPED, FeedbackAction.REJECTED_BY_ME}
+NEUTRAL = {FeedbackAction.MAYBE}  # logged, never used for training
 
 
 def label(action: FeedbackAction) -> int:
