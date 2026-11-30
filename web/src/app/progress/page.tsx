@@ -54,13 +54,13 @@ export default function Progress() {
 
   return (
     <main className="mx-auto max-w-4xl p-6 text-sm">
-      <h1 className="mb-1 text-2xl font-semibold">Progress &amp; wins</h1>
+      <h1 className="mb-1 text-3xl font-extrabold tracking-tight">🌱 Progress &amp; wins</h1>
       <p className="mb-4 text-zinc-500">Your last 7 days, measured by effort you control. No streaks, no scores.</p>
       <ErrorBox error={error} />
 
       {week && (
         <>
-          <Card title={`Last 7 days · active on ${week.days_active} of 7`}>
+          <Card title={`Your week · showed up on ${week.days_active} of 7 days`} emoji="📈">
             <div className="mb-3 flex h-24 items-end gap-2">
               {week.daily.map((d) => {
                 const n = d.saved + d.skipped + d.applied + d.followups_done + d.wins;
@@ -91,7 +91,7 @@ export default function Progress() {
           </Card>
 
           <section className="my-6">
-            <Card title="How you've been feeling (last 14 days)">
+            <Card title="How you've been feeling (last 14 days)" emoji="💬">
               {checkins.length === 0 ? (
                 <p className="text-zinc-500">No check-ins yet. A 30-second check-in on the Today page makes trends visible.</p>
               ) : (
@@ -123,12 +123,12 @@ export default function Progress() {
         </>
       )}
 
-      <Card title={`Confidence ledger (${wins.length})`}>
+      <Card title={`Confidence ledger (${wins.length})`} emoji="🏆">
         <p className="mb-2 text-zinc-500">Reread this when the search feels heavy. It is evidence, not opinion.</p>
         {wins.length === 0 && <p className="text-zinc-500">Nothing here yet. Add your first win on the Today page.</p>}
         <ul className="space-y-2">
           {wins.map((w) => (
-            <li key={w.id} className="flex items-start justify-between gap-3 rounded bg-zinc-50 p-2 dark:bg-zinc-900">
+            <li key={w.id} className="flex items-start justify-between gap-3 rounded-xl bg-zinc-50 p-2 dark:bg-zinc-900">
               <span>
                 {w.text}
                 <span className="ml-2 text-xs text-zinc-500">

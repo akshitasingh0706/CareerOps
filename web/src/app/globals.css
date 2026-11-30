@@ -1,38 +1,125 @@
 @import "tailwindcss";
 
+/* A warm, friendly palette. The zinc scale is remapped so every existing page picks it up. */
+/* Opal: a milky aqua-white base with soft teal, lilac and pink flashes. The zinc scale is
+   remapped to cool teal-grays so every existing page picks it up. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #f3faf9;
+  --foreground: #1b2a30;
+  --surface: #ffffff;
+  --primary: #0b7f8c;
+  --primary-hover: #086a75;
+  --on-primary: #ffffff;
+  --primary-soft: #d3f0ee;
+  --sun: #f6d58e;
+  --mint: #2fbf9b;
+  --mint-soft: #d6f5ea;
+  --lilac: #8b7bf0;
+  --lilac-soft: #e9e6ff;
+  --rose-soft: #fde3ee;
+  --shadow: 0 1px 2px rgba(20, 70, 80, 0.06), 0 8px 24px rgba(20, 70, 80, 0.07);
+}
+
+@theme {
+  --color-zinc-50: #f3f9f9;
+  --color-zinc-100: #e8f1f1;
+  --color-zinc-200: #d6e4e5;
+  --color-zinc-300: #bcd0d2;
+  --color-zinc-400: #8aa3a7;
+  --color-zinc-500: #5b7479;
+  --color-zinc-600: #46606a;
+  --color-zinc-700: #34484c;
+  --color-zinc-800: #243438;
+  --color-zinc-900: #182529;
+  --color-zinc-950: #101a1d;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
+  --color-primary: var(--primary);
+  --color-sun: var(--sun);
+  --color-mint: var(--mint);
+  --color-lilac: var(--lilac);
+  --font-sans: var(--font-nunito), system-ui, sans-serif;
   --font-mono: var(--font-geist-mono);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --background: #0f1c20;
+    --foreground: #eaf6f5;
+    --surface: #17292e;
+    --primary: #5fd6cb;
+    --primary-hover: #86e3da;
+    --on-primary: #06282b;
+    --primary-soft: #1d4a4d;
+    --mint-soft: #17443b;
+    --lilac-soft: #2c2a55;
+    --rose-soft: #4a2238;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 28px rgba(0, 0, 0, 0.25);
+    /* teal-slate borders, chips and readable secondary text, so dark mode is not just black */
+    --color-zinc-100: #223a3f;
+    --color-zinc-200: #28434a;
+    --color-zinc-300: #d0e4e4; /* used as text in dark mode */
+    --color-zinc-400: #9fbcc0;
+    --color-zinc-500: #93b0b4;
+    --color-zinc-600: #c3d9db;
+    --color-zinc-700: #2f4b50;
+    --color-zinc-800: #223a3f;
+    --color-zinc-900: #17292e;
+    --color-zinc-950: #0f1c20;
   }
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-nunito), system-ui, sans-serif;
 }
 
 @layer components {
   .field {
-    @apply rounded border border-zinc-300 bg-white px-2 py-1 dark:border-zinc-700 dark:bg-zinc-900;
+    @apply rounded-xl border border-zinc-300 bg-white px-3 py-1.5 outline-none transition focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--primary-soft)] dark:border-zinc-700 dark:bg-zinc-900;
   }
   .btn {
-    @apply rounded bg-zinc-900 px-3 py-1 text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900;
+    @apply inline-flex cursor-pointer items-center justify-center gap-1 rounded-full bg-[var(--primary)] px-4 py-1.5 font-semibold text-[var(--on-primary)] shadow-sm transition hover:-translate-y-0.5 hover:bg-[var(--primary-hover)] active:translate-y-0 disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-quiet {
-    @apply rounded border border-zinc-300 px-3 py-1 disabled:opacity-50 dark:border-zinc-700;
+    @apply inline-flex cursor-pointer items-center justify-center gap-1 rounded-full border border-zinc-300 bg-transparent px-4 py-1.5 font-semibold transition hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800;
   }
+  .card {
+    @apply rounded-3xl border border-zinc-200 bg-[var(--surface)] p-5 dark:border-zinc-800;
+    box-shadow: var(--shadow);
+  }
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2.5 py-0.5 text-xs font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300;
+  }
+}
+
+/* Celebration confetti */
+@keyframes confetti-fall {
+  0% { transform: translate3d(0, -10vh, 0) rotate(0deg); opacity: 1; }
+  100% { transform: translate3d(var(--dx), 105vh, 0) rotate(var(--rot)); opacity: 0.9; }
+}
+@keyframes toast-in {
+  from { transform: translate(-50%, 12px); opacity: 0; }
+  to { transform: translate(-50%, 0); opacity: 1; }
+}
+.confetti-piece {
+  position: fixed;
+  top: 0;
+  width: 10px;
+  height: 14px;
+  border-radius: 2px;
+  animation: confetti-fall var(--dur) ease-in forwards;
+  pointer-events: none;
+  z-index: 60;
+}
+.toast {
+  animation: toast-in 0.25s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .confetti-piece { display: none; }
+  .toast { animation: none; }
 }

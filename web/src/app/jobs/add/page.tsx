@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { api, post, type Job } from "@/lib/api";
-import { Card, ErrorBox, useAction } from "@/components/ui";
+import { DEMO, api, post, type Job } from "@/lib/api";
+import { useToast } from "@/components/Toast";
+import { Card, ErrorBox, demoOff, useAction } from "@/components/ui";
 
 type Cluster = {
   canonical_id: string;
@@ -17,6 +18,7 @@ export default function AddJob() {
   const [added, setAdded] = useState<string[]>([]);
   const [clusters, setClusters] = useState<Cluster[] | null>(null);
   const { busy, error, setError, run } = useAction();
+  const { toast } = useToast();
 
   const loadDupes = useCallback(async () => {
     try {
@@ -34,36 +36,41 @@ export default function AddJob() {
 
   return (
     <main className="mx-auto max-w-6xl p-6 text-sm">
-      <h1 className="mb-4 text-2xl font-semibold">Add a job</h1>
+      <h1 className="mb-1 text-3xl font-extrabold tracking-tight">➕ Add a job you spotted</h1>
+      <p className="mb-4 text-zinc-500">Found something interesting somewhere else? Paste it here and I&apos;ll add it to your list.</p>
       <ErrorBox error={error} />
       <section className="mb-6 grid gap-4 md:grid-cols-2">
-        <Card title="Paste a job posting">
+        <Card title="Paste a job posting" emoji="📎">
           <input className="field mb-2 w-full" placeholder="Posting URL (optional)" value={url} onChange={(e) => setUrl(e.target.value)} />
           <textarea className="field h-40 w-full" placeholder="Paste the posting text. The LLM extracts title, company, location, salary." value={text} onChange={(e) => setText(e.target.value)} />
           <button
             className="btn mt-2"
-            disabled={busy || !text.trim()}
+            disabled={busy || DEMO || !text.trim()}
+            title={demoOff}
             onClick={() =>
               void run(async () => {
                 const j = await post<Job>("/jobs/paste", { text, url: url || null });
                 setAdded([`${j.id}|${j.title} at ${j.company_name}`]);
+                toast("Added! Nice find 🔎");
                 setText(""); setUrl("");
                 await loadDupes();
               })
             }
           >
-            {busy ? "Extracting..." : "Add job"}
+            {busy ? "Reading it..." : "Add this job"}
           </button>
         </Card>
-        <Card title="Paste a job-alert email">
+        <Card title="Paste a job-alert email" emoji="📬">
           <textarea className="field h-40 w-full" placeholder="Paste a LinkedIn, Indeed or Wellfound alert email (raw .eml, HTML or text)." value={alert} onChange={(e) => setAlert(e.target.value)} />
           <button
             className="btn mt-2"
-            disabled={busy || !alert.trim()}
+            disabled={busy || DEMO || !alert.trim()}
+            title={demoOff}
             onClick={() =>
               void run(async () => {
                 const r = await post<{ jobs: { id: string; title: string; company: string }[] }>("/jobs/alert", { text: alert });
                 setAdded(r.jobs.map((j) => `${j.id}|${j.title} at ${j.company}`));
+                toast(`Found ${r.jobs.length} job${r.jobs.length === 1 ? "" : "s"} in that email 📬`);
                 setAlert("");
                 await loadDupes();
               })
@@ -87,12 +94,12 @@ export default function AddJob() {
       )}
 
       <section>
-        <h2 className="mb-1 text-lg font-medium">Duplicates found</h2>
-        <p className="mb-2 text-zinc-500">The same posting from different sources is merged. The starred listing is the one that gets ranked.</p>
-        {clusters?.length === 0 && <p className="text-zinc-500">No duplicates among your current jobs.</p>}
+        <h2 className="mb-1 text-xl font-extrabold">👯 Same job, spotted twice</h2>
+        <p className="mb-2 text-zinc-500">When one job shows up in several places, I merge them so you only see it once. The starred one is the copy I keep.</p>
+        {clusters?.length === 0 && <p className="text-zinc-500">No doubles. Your list is tidy 🧹</p>}
         <div className="space-y-3">
           {clusters?.map((c) => (
-            <ul key={c.canonical_id} className="rounded border border-zinc-200 p-3 dark:border-zinc-800">
+            <ul key={c.canonical_id} className="rounded-2xl border border-zinc-200 p-3 dark:border-zinc-800">
               {c.jobs.map((j) => (
                 <li key={j.id}>
                   {j.canonical ? "★ " : "· "}

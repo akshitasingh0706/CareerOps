@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { api, post, type Coverage, type Item, type ItemRow, type Job, type Resume } from "@/lib/api";
+import { useToast } from "@/components/Toast";
 import { Badge, Card, ErrorBox, useAction } from "@/components/ui";
 
 type Tailored = {
@@ -28,6 +29,7 @@ function JobPage() {
   const [bank, setBank] = useState<Record<string, Item>>({});
   const [savedApp, setSavedApp] = useState<string | null>(null);
   const { busy, error, setError, run } = useAction();
+  const { toast } = useToast();
 
   const load = useCallback(async () => {
     try {
@@ -72,18 +74,22 @@ function JobPage() {
               onClick={() =>
                 void run(async () => {
                   setResult(await post<Tailored>(`/jobs/${id}/tailor`));
+                  toast("Your tailored resume is ready 📄 Give it a read");
                   await load();
                 })
               }
             >
-              {busy ? "Tailoring and verifying..." : "Tailor a resume for this job"}
+              {busy ? "Writing and fact-checking... ✍️" : "Tailor a resume for this job 📄"}
             </button>
             <button
               className="btn-quiet"
               disabled={busy}
-              onClick={() => void run(async () => setSavedApp((await post<{ id: string }>(`/jobs/${id}/save`)).id))}
+              onClick={() => void run(async () => {
+                setSavedApp((await post<{ id: string }>(`/jobs/${id}/save`)).id);
+                toast("Saved! Nice pick 💛");
+              })}
             >
-              Save to pipeline
+              💛 Save to my pipeline
             </button>
             {savedApp && (
               <Link className="btn-quiet" href={`/applications/${savedApp}`}>Open application →</Link>
@@ -91,14 +97,14 @@ function JobPage() {
           </div>
 
           {shown ? (
-            <Card title="Tailored resume">
+            <Card title="Tailored resume" emoji="📄">
               <div className="mb-3 flex items-center gap-2">
-                <Badge ok={shown.verified} yes="verified: every bullet is grounded" no="NOT verified" />
+                <Badge ok={shown.verified} yes="Fact-checked: every bullet traces back to your story" no="NOT verified" />
                 <span className="text-zinc-500">version {shown.id}</span>
               </div>
               <ul className="space-y-2">
                 {shown.bullets.map((b, n) => (
-                  <li key={n} className="rounded bg-zinc-50 p-2 dark:bg-zinc-900">
+                  <li key={n} className="rounded-xl bg-zinc-50 p-2 dark:bg-zinc-900">
                     <div>{b.text}</div>
                     <div className="mt-1 text-xs text-zinc-500">
                       from:{" "}
@@ -135,7 +141,7 @@ function JobPage() {
                     </li>
                   ))}
                 </ul>
-                <p className="mt-2 text-zinc-500">Gaps are never filled with invented text.</p>
+                <p className="mt-2 text-zinc-500">Gaps stay gaps. I never invent experience to cover them.</p>
               </Card>
               <Card title="Experience items used">
                 <ul className="space-y-1">

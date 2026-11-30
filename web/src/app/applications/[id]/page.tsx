@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { api, post, type Job, type Resume } from "@/lib/api";
+import { useToast } from "@/components/Toast";
 import { Badge, Card, ErrorBox, useAction } from "@/components/ui";
 
 const STAGES = ["saved", "preparing", "applied", "screen", "interview", "offer", "rejected", "withdrawn"];
@@ -30,6 +31,7 @@ function ApplicationPage() {
   const { id } = useParams<{ id: string }>();
   const [d, setD] = useState<Detail | null>(null);
   const { busy, error, setError, run } = useAction();
+  const { toast, celebrate } = useToast();
   const [channel, setChannel] = useState("company site");
   const [resumeId, setResumeId] = useState("");
   const [cName, setCName] = useState("");
@@ -72,12 +74,20 @@ function ApplicationPage() {
       </p>
 
       <section className="mb-4 grid gap-4 md:grid-cols-2">
-        <Card title="Stage and deadline">
+        <Card title="Where things stand" emoji="📍">
           <select
             className="field"
             value={a.stage}
             disabled={busy}
-            onChange={(e) => void act(() => post(`/applications/${id}/advance`, { stage: e.target.value }))}
+            onChange={(e) => {
+              const stage = e.target.value;
+              void act(async () => {
+                await post(`/applications/${id}/advance`, { stage });
+                if (stage === "offer") celebrate("An OFFER! You did that. 🎉");
+                else if (stage === "screen" || stage === "interview") toast("Real progress! 🎉");
+                else if (stage === "rejected") toast("That one's not it. You did the work. On to the next 💛");
+              });
+            }}
           >
             {STAGES.map((s) => <option key={s}>{s}</option>)}
           </select>
@@ -97,7 +107,7 @@ function ApplicationPage() {
           </div>
         </Card>
 
-        <Card title="Submission">
+        <Card title="Submission" emoji="📨">
           {d.submissions.map((s, n) => (
             <p key={n}>
               Applied via <b>{s.channel}</b> on {s.at.slice(0, 10)}
@@ -108,7 +118,10 @@ function ApplicationPage() {
             className="mt-2 flex flex-wrap gap-2"
             onSubmit={(e) => {
               e.preventDefault();
-              void act(() => post(`/applications/${id}/submit`, { channel, resume_version_id: resumeId || null }));
+              void act(async () => {
+                await post(`/applications/${id}/submit`, { channel, resume_version_id: resumeId || null });
+                toast("Applied! That took courage 🙌");
+              });
             }}
           >
             <input className="field" value={channel} onChange={(e) => setChannel(e.target.value)} placeholder="Where (company site, referral...)" />
@@ -125,7 +138,7 @@ function ApplicationPage() {
       </section>
 
       <section className="mb-4 grid gap-4 md:grid-cols-2">
-        <Card title="Contacts">
+        <Card title="People" emoji="🤝">
           {d.contacts.length === 0 && <p className="text-zinc-500">None yet.</p>}
           <ul className="mb-2 space-y-1">
             {d.contacts.map((c) => (
@@ -153,7 +166,7 @@ function ApplicationPage() {
           </form>
         </Card>
 
-        <Card title="Follow-ups">
+        <Card title="Follow-ups" emoji="🔔">
           {d.followups.length === 0 && <p className="text-zinc-500">None yet.</p>}
           <ul className="mb-2 space-y-1">
             {d.followups.map((f) => (
@@ -161,7 +174,10 @@ function ApplicationPage() {
                 <span className={f.done ? "text-zinc-400 line-through" : ""}>{f.due_on} · {f.note}</span>
                 {f.done ? <Badge ok yes="done" no="" /> : (
                   <span className="flex gap-1">
-                    <button className="btn-quiet" disabled={busy} onClick={() => void act(() => post(`/followups/${f.id}/complete`))}>Done</button>
+                    <button className="btn-quiet" disabled={busy} onClick={() => void act(async () => {
+                      await post(`/followups/${f.id}/complete`);
+                      toast("One less thing ✅");
+                    })}>Done</button>
                     <button className="btn-quiet" disabled={busy} onClick={() => void act(() => post(`/followups/${f.id}/snooze`, { days: 3 }))}>+3d</button>
                   </span>
                 )}
@@ -186,7 +202,7 @@ function ApplicationPage() {
         </Card>
       </section>
 
-      <Card title="Timeline">
+      <Card title="The story so far" emoji="🗓️">
         <ul className="space-y-1">
           {[...d.timeline].reverse().map((t, n) => (
             <li key={n}><span className="text-zinc-500">{t.at.slice(0, 16).replace("T", " ")}</span> · {t.kind} · {t.summary}</li>

@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { api, csv, post, type ItemRow } from "@/lib/api";
-import { Badge, Card, ErrorBox, useAction } from "@/components/ui";
+import { DEMO, api, csv, post, type ItemRow } from "@/lib/api";
+import { useToast } from "@/components/Toast";
+import { Badge, Card, ErrorBox, demoOff, useAction } from "@/components/ui";
 
 export default function Experience() {
   const [rows, setRows] = useState<ItemRow[]>([]);
@@ -10,6 +11,7 @@ export default function Experience() {
   const [rejected, setRejected] = useState<string[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
   const { busy, error, setError, run } = useAction();
+  const { toast } = useToast();
 
   const load = useCallback(async () => {
     try {
@@ -31,25 +33,29 @@ export default function Experience() {
       await load();
     });
 
-  const afterImport = (r: { rejected: string[] }) => setRejected(r.rejected);
+  const afterImport = (r: { items: unknown[]; rejected: string[] }) => {
+    setRejected(r.rejected);
+    toast(`Found ${r.items.length} highlight${r.items.length === 1 ? "" : "s"} worth bragging about 🏆 Review them below.`);
+  };
   const drafts = rows.filter((r) => !r.approved);
   const approved = rows.filter((r) => r.approved);
 
   return (
     <main className="mx-auto max-w-6xl p-6 text-sm">
-      <h1 className="mb-1 text-2xl font-semibold">Experience bank</h1>
+      <h1 className="mb-1 text-3xl font-extrabold tracking-tight">📖 My story</h1>
       <p className="mb-4 text-zinc-500">
-        Verified facts about your career. Resumes are built only from approved items, and every
-        bullet must cite one.
+        Your real accomplishments, in your words. Resumes are built only from the ones you approve,
+        so nothing gets made up.
       </p>
       <ErrorBox error={error} />
 
       <section className="mb-6 grid gap-4 md:grid-cols-2">
-        <Card title="Import from a resume file (PDF, .txt, .md)">
+        <Card title="Import from a resume file (PDF, .txt, .md)" emoji="📄">
           <input
             type="file"
             accept=".pdf,.txt,.md"
-            disabled={busy}
+            disabled={busy || DEMO}
+            title={demoOff}
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (!f) return;
@@ -63,7 +69,7 @@ export default function Experience() {
             {busy ? "Working... imports take a few seconds while the LLM reads the resume." : "Items arrive as drafts for you to review."}
           </p>
         </Card>
-        <Card title="Or paste resume text">
+        <Card title="Or paste resume text" emoji="📋">
           <textarea
             className="field h-24 w-full"
             value={text}
@@ -72,7 +78,8 @@ export default function Experience() {
           />
           <button
             className="btn mt-2"
-            disabled={busy || !text.trim()}
+            disabled={busy || DEMO || !text.trim()}
+            title={demoOff}
             onClick={() =>
               void act(async () => {
                 afterImport(await post("/experience/import-text", { text }));
@@ -80,7 +87,7 @@ export default function Experience() {
               })
             }
           >
-            Extract items
+            Find my highlights 🔎
           </button>
         </Card>
       </section>
@@ -96,19 +103,19 @@ export default function Experience() {
 
       <section className="mb-8">
         <div className="mb-2 flex items-center justify-between">
-          <h2 className="text-lg font-medium">Awaiting your review ({drafts.length})</h2>
+          <h2 className="text-xl font-extrabold">👀 Awaiting your review ({drafts.length})</h2>
           {drafts.length > 0 && (
-            <button className="btn" disabled={busy} onClick={() => void act(() => post("/experience/approve-all"))}>
+            <button className="btn" disabled={busy || DEMO} title={demoOff} onClick={() => void act(() => post("/experience/approve-all"))}>
               Approve all
             </button>
           )}
         </div>
-        {drafts.length === 0 && <p className="text-zinc-500">No drafts. Import a resume to start.</p>}
+        {drafts.length === 0 && <p className="text-zinc-500">Nothing to review. Import a resume and I&apos;ll pull out your highlights.</p>}
         <ItemList rows={drafts} editing={editing} setEditing={setEditing} busy={busy} act={act} />
       </section>
 
       <section>
-        <h2 className="mb-2 text-lg font-medium">Approved ({approved.length})</h2>
+        <h2 className="mb-2 text-xl font-extrabold">✅ Approved ({approved.length})</h2>
         <ItemList rows={approved} editing={editing} setEditing={setEditing} busy={busy} act={act} />
       </section>
     </main>
@@ -127,7 +134,7 @@ function ItemList({
   return (
     <ul className="space-y-2">
       {rows.map(({ item, approved }) => (
-        <li key={item.id} className="rounded border border-zinc-200 p-3 dark:border-zinc-800">
+        <li key={item.id} className="rounded-2xl border border-zinc-200 p-3 dark:border-zinc-800">
           {editing === item.id ? (
             <EditForm
               item={item}
@@ -153,14 +160,15 @@ function ItemList({
               <div className="flex shrink-0 items-center gap-2">
                 <Badge ok={approved} yes="approved" no="draft" />
                 {!approved && (
-                  <button className="btn" disabled={busy} onClick={() => void act(() => post(`/experience/${item.id}/approve`))}>
+                  <button className="btn" disabled={busy || DEMO} title={demoOff} onClick={() => void act(() => post(`/experience/${item.id}/approve`))}>
                     Approve
                   </button>
                 )}
                 <button className="btn-quiet" onClick={() => setEditing(item.id)}>Edit</button>
                 <button
                   className="btn-quiet"
-                  disabled={busy}
+                  disabled={busy || DEMO}
+                  title={demoOff}
                   onClick={() => void act(() => api(`/experience/${item.id}`, { method: "DELETE" }))}
                 >
                   Delete
